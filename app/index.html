@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' blob: data:; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meezan ميزان</title>
+<meta name="claude:search" content="Meezan is a bilingual Arabic and English live-sound measurement and tuning tool for sound engineers. It has hardware setup, a signal generator, a live dual-channel transfer function with target curves, sub and mains alignment with virtual delay and polarity, a feedback ring-out assistant with filter lists per monitor mix, and a room and venue page for reverberation, room modes, seat-to-seat bass and L/R symmetry. Dark console-style interface with graphs, similar to Smaart or REW.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side" id="side">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 40 40" aria-hidden="true">
+        <rect x="3" y="3" width="34" height="34" rx="9" fill="var(--accent)"/>
+        <path d="M20 9v22M11 15h18M13 15l-4 9h8zM27 15l-4 9h8z" stroke="var(--on-accent)" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <div><div class="bname">Meezan <span>ميزان</span></div><div class="bsub" data-i18n="appSub"></div></div>
+    </div>
+    <nav id="nav"></nav>
+    <div class="soon"><div class="grp" data-i18n="grpSoon"></div><p data-i18n="soonList"></p></div>
+  </aside>
+  <main>
+    <header class="top">
+      <button class="menu" id="menuBtn" aria-label="Menu">☰</button>
+      <div class="pchip" id="pchip"></div>
+      <div class="cchip" id="cchip"></div>
+      <div class="sp"></div>
+      <button class="ghost" id="themeBtn" aria-label="Theme"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
+      <button class="ghost" id="langBtn"></button>
+    </header>
+    <section id="view" class="view"></section>
+  </main>
+</div>
+<div class="modal" id="modal" hidden><div class="box"><p id="modalText"></p><div class="row end"><button class="ghost" id="modalNo"></button><button class="danger" id="modalYes"></button></div></div></div>
+<div class="toast" id="toast" hidden></div>
+<script src="library.js"></script>
+<script src="i18n.js"></script>
+<script src="room-i18n.js"></script>
+<script src="ring-i18n.js"></script>
+<script src="v1-i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
