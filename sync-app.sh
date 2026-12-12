@@ -4,6 +4,7 @@ set -e
 SRC="${1:-../meezan}"
 rm -rf app && mkdir app
 cp "$SRC"/index.html "$SRC"/*.js "$SRC"/styles.css app/
+[ -d "$SRC"/vendor ] && cp -r "$SRC"/vendor app/vendor
 cp build/icon.png app/icon.png
 python3 - <<'PY'
 p='app/index.html'; h=open(p, encoding='utf-8').read()

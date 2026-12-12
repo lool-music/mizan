@@ -136,3 +136,65 @@ table.tight{font-size:13.5px}table.tight th,table.tight td{padding:7px 5px}
 .who{display:inline-block;font-size:11.5px;padding:1px 7px;border-radius:99px;border:1px solid var(--line);color:var(--muted);margin-inline-end:4px}.who.owner{border-color:#b98cff;color:#b98cff}.who.show{border-color:#8fb7ff;color:#8fb7ff}
 button.st-proposed{border-color:var(--warn);color:var(--warn)}button.st-applied{border-color:var(--bad);color:var(--bad)}button.st-again{background:var(--bad);border-color:var(--bad);color:#fff}
 #rgSpg canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+/* 3D views */
+.fig.v3d{position:relative;overflow:hidden;background:radial-gradient(120% 90% at 30% 0%,#1a2530 0%,#0b1015 70%);border-color:#22303c}
+:root[data-theme=light] .fig.v3d,.light .fig.v3d{background:radial-gradient(120% 90% at 30% 0%,#2a3642 0%,#141b22 70%)}
+.fig.v3d .legend{z-index:2;color:#c9d4dc}
+.fig.v3d canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.cbarH{height:12px;border-radius:6px;margin:4px 0 6px;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.5)}
+.cbarH i{display:block;height:100%;background:linear-gradient(90deg,#0f1a47,#0d6b9e,#29bd99,#9edb4d,#fac238,#ed4d38)}
+.cbarH.signed i{background:linear-gradient(90deg,#1a8ae5,#16203a 50%,#e8302a)}
+
+/* v1.1 · hardware-style instruments (one light source from the top-left; drop shadows black only) */
+.meter .led{position:relative;display:block;width:132px;height:12px;border-radius:3px;overflow:hidden;text-decoration:none;
+  background:linear-gradient(180deg,#05070a,#0b0f14);
+  box-shadow:inset 0 1px 0 rgba(0,0,0,.65),inset 0 2px 3px rgba(0,0,0,.55),inset 0 -1px 0 rgba(255,255,255,.05),0 1px 0 rgba(255,255,255,.04)}
+.meter .led::before{content:'';position:absolute;inset:0;pointer-events:none;opacity:.22;
+  background:linear-gradient(90deg,#2bd17e 0 70%,#f2b33d 70% 90%,#ff5b4f 90%);
+  -webkit-mask:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px);mask:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px)}
+.meter .led i{position:absolute;inset-block:0;inset-inline-start:0;display:block;height:auto;max-width:none;border-radius:0;transition:width 60ms linear;
+  background:linear-gradient(90deg,#2bd17e 0 70%,#f2b33d 70% 90%,#ff5b4f 90%) 0 0/132px 100% no-repeat;
+  -webkit-mask:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px);mask:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px);
+  filter:drop-shadow(0 0 3px rgba(43,209,126,.35))}
+[dir=rtl] .meter .led i{background-position:100% 0}
+[dir=rtl] .meter .led::before,[dir=rtl] .meter .led i{background-image:linear-gradient(270deg,#2bd17e 0 70%,#f2b33d 70% 90%,#ff5b4f 90%)}
+.meter .led.clip{box-shadow:inset 0 1px 0 rgba(0,0,0,.65),inset 0 2px 3px rgba(0,0,0,.55),0 0 0 1px var(--bad),0 0 8px rgba(255,91,79,.35)}
+.meter{min-width:0}.meter>span{font:600 11px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.06em}
+.meter b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:12.5px;width:40px}
+
+.rmscore{position:relative;border:0;width:124px;height:124px;border-radius:50%;
+  background:radial-gradient(circle at 38% 32%,#1d242c,#0c1015 70%);
+  box-shadow:inset 0 1px 0 rgba(255,250,240,.12),inset 0 -2px 4px rgba(0,0,0,.6),0 1px 1px rgba(0,0,0,.5),0 3px 6px rgba(0,0,0,.35),0 8px 18px rgba(0,0,0,.28)}
+.rmscore .gauge{position:absolute;inset:0;width:100%;height:100%}
+.rmscore b,.rmscore span,.rmscore small{position:relative;z-index:1}
+.rmscore b{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:30px;margin-top:8px}
+.rmscore span{font-size:10.5px}.rmscore small{font-size:9.5px;max-width:84px}
+.gauge .g-trk{fill:none;stroke:rgba(255,255,255,.07);stroke-width:7;stroke-linecap:round}
+.gauge .g-val{fill:none;stroke:currentColor;stroke-width:7;stroke-linecap:round;filter:drop-shadow(0 0 3px currentColor)}
+.gauge .g-tk{stroke:rgba(255,255,255,.28);stroke-width:1.2}
+.gauge .g-nd{stroke:#f3efe6;stroke-width:3;stroke-linecap:round;filter:drop-shadow(1px 1px 1px rgba(0,0,0,.7))}
+.gauge .g-hub{fill:#2a323b;stroke:#f3efe6;stroke-width:1}
+:root.light .rmscore,[data-theme=light] .rmscore{background:radial-gradient(circle at 38% 32%,#ffffff,#e7ebef 75%);box-shadow:inset 0 -2px 4px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.18),0 6px 14px rgba(0,0,0,.12)}
+:root.light .gauge .g-trk,[data-theme=light] .gauge .g-trk{stroke:rgba(0,0,0,.08)}
+:root.light .gauge .g-tk,[data-theme=light] .gauge .g-tk{stroke:rgba(0,0,0,.3)}
+:root.light .gauge .g-nd,[data-theme=light] .gauge .g-nd{stroke:#1b2229}
+
+/* numbers that change while you read them should not jump */
+.stat b,.rgstat b,.cat b,td.n,.num{font-variant-numeric:tabular-nums}
+
+/* phones: no grey tap flash, no zoom on input focus, real viewport height */
+html{-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+button,.seg button,.nav a{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+@supports(height:100dvh){.app,.side,main{height:100dvh}}
+@media(max-width:760px){input,select,textarea{font-size:16px}}
+@media(hover:hover){button:not(.on):hover{filter:brightness(1.08)}}
+button:active{transform:translateY(1px)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}button:active{transform:none}}
+kbd{font:600 11px ui-monospace,Menlo,Consolas,monospace;padding:1px 5px;border-radius:4px;border:1px solid var(--line);background:var(--panel2);color:var(--muted)}
+@media(prefers-color-scheme:light){
+  :root:not([data-theme=dark]) .rmscore{background:radial-gradient(circle at 38% 32%,#ffffff,#e7ebef 75%);box-shadow:inset 0 -2px 4px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.18),0 6px 14px rgba(0,0,0,.12)}
+  :root:not([data-theme=dark]) .gauge .g-trk{stroke:rgba(0,0,0,.08)}
+  :root:not([data-theme=dark]) .gauge .g-tk{stroke:rgba(0,0,0,.3)}
+  :root:not([data-theme=dark]) .gauge .g-nd{stroke:#1b2229}}
+@media(hover:none),(max-width:760px){kbd.hidem{display:none}}
+@media(max-width:760px){.rmhead{display:grid;grid-template-columns:124px minmax(0,1fr);gap:12px}.rmhead>.grid{grid-template-columns:minmax(0,1fr)!important;gap:8px}.rmhead .stat{padding:8px 10px}.rmhead .stat b{font-size:18px}.rmhead .rmcats{grid-column:1/-1}}

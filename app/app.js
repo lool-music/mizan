@@ -48,6 +48,12 @@ function field(k, label, val, o = {}) {
 }
 const seg = (k, val, opts) => `<div class="seg" role="group">${opts.map(([v, l]) =>
   `<button type="button" data-seg="${k}" data-v="${esc(v)}" class="${String(v) === String(val) ? 'on' : ''}">${esc(/^[\x00-\x7F–−·|]*$/.test(String(l)) ? ltr(l) : l)}</button>`).join('')}</div>`;
+// analogue score gauge: 240° scale with tick marks and a needle (value 0–100)
+const gaugeSvg = v => { const a0 = -210, sw = 240, R = 50, P = (deg, r) => [60 + r * Math.cos(deg * Math.PI / 180), 60 + r * Math.sin(deg * Math.PI / 180)];
+  const arc = (d0, d1, r) => { const [x0, y0] = P(d0, r), [x1, y1] = P(d1, r); return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${d1 - d0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  let ticks = ''; for (let k = 0; k <= 20; k++) { const d = a0 + sw * k / 20, [x0, y0] = P(d, k % 5 ? 44 : 41), [x1, y1] = P(d, 47); ticks += `M${x0.toFixed(1)} ${y0.toFixed(1)}L${x1.toFixed(1)} ${y1.toFixed(1)}`; }
+  const val = v == null ? 0 : Math.max(0, Math.min(100, v)), dn = a0 + sw * val / 100, [nx, ny] = P(dn, 47), [mx, my] = P(dn, 31);
+  return `<svg class="gauge" viewBox="0 0 120 120" aria-hidden="true"><path class="g-trk" d="${arc(a0, a0 + sw, R)}"/>${v == null ? '' : `<path class="g-val" d="${arc(a0, Math.max(a0 + 0.5, dn), R)}"/>`}<path class="g-tk" d="${ticks}"/>${v == null ? '' : `<line class="g-nd" x1="${mx.toFixed(1)}" y1="${my.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}"/>`}</svg>`; };
 const stat = (label, val, cls = '', id = '') => `<div class="stat ${cls}"><span>${esc(label)}</span><b${id ? ` id="${id}"` : ''}>${val}</b></div>`;
 const PICK = {};
 function optGroups(items, val, fmt) {
@@ -107,7 +113,7 @@ const css = v => { if (CSSC[v]) return CSSC[v]; if (!probe) { probe = document.c
 const NAV = [
   ['grpSetup', [['project', '▣', 'navProject'], ['hardware', '⌁', 'navHardware'], ['gen', '∿', 'navGen']]],
   ['grpMeasure', [['compare', '⇄', 'navCompare'], ['align', '⧖', 'navAlign'], ['ring', '◉', 'navRing']]],
-  ['grpRoom', [['room', '⌂', 'navRoom']]],
+  ['grpRoom', [['room', '⌂', 'navRoom'], ['spk', '◐', 'navSpk']]],
   ['grpDesign', [['sub', '◎', 'navSub'], ['delay', '⇥', 'navDelay'], ['latency', '◷', 'navLatency'], ['power', 'Ω', 'navPower'], ['pag', '⟲', 'navPag']]]
 ];
 function renderNav(cur) {
@@ -126,6 +132,11 @@ function applyLang() {
 }
 function applyTheme() { for (const k in CSSC) delete CSSC[k]; if (S.theme) document.documentElement.dataset.theme = S.theme; else delete document.documentElement.dataset.theme; }
 
+// Space starts or stops the live measurement on the page you are on (not while typing or on a focused control)
+document.addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tg = e.target; if (tg && (tg.closest('input,select,textarea,button,a,[contenteditable],canvas,[role=button]'))) return;
+  const b = document.querySelector('#cmpBtn,#rgBtn'); if (!b || b.disabled) return; e.preventDefault(); b.click(); });
 /* ---------- views ---------- */
 const V = {};
 
@@ -945,15 +956,15 @@ V.compare = {
   def: { refSrc: 'input', fftN: 16384, avgN: '8', smooth: '12', delayMs: 0, track: false, cohMin: 0.5, useCal: true, zoom: 'full', zf1: 20, zf2: 20000, traces: [],
          view: '2d', q3: 'ry', hist: 60, az: -32, el: 28, z3: 1, fix: [], qMax: 10, after: false, firN: 4096 },
   html() {
-    const s = st('compare', this.def), fs = G.ctx ? G.ctx.sampleRate : (S.hw.rate || 48000);
+    const s = st('compare', this.def), fs = G.ctx ? G.ctx.sampleRate : (S.hw.rate || 48000); if (trMigrate(s.traces)) save();
     const ifc = ifaces().find(x => x.id === S.hw.iface) || {}; const ins = ifc.inputs || ['In 1', 'In 2'];
     return `<h1>${esc(t('cmpTitle'))}</h1><p class="lead">${esc(t('cmpLead'))}</p>
     <div class="card" style="margin-bottom:12px"><div class="row" style="justify-content:space-between">
       <div class="row">${s.refSrc === 'input' ? `<span>${esc(t('refShort'))}: <b>${esc(ins[S.hw.ref] || 'In ' + (S.hw.ref + 1))}</b></span>` : `<span>${esc(t('refShort'))}: <b>${esc(t('navGen'))}</b></span>`}
-        <div class="meter"><span>REF</span><i id="mtA"></i><b class="num" id="mvA">—</b></div>
+        <div class="meter"><span>REF</span><s class="led"><i id="mtA"></i></s><b class="num" id="mvA">—</b></div>
         <span>${esc(t('micShort'))}: <b>${esc(ins[S.hw.micIn] || 'In ' + (S.hw.micIn + 1))}</b></span>
-        <div class="meter"><span>MIC</span><i id="mtB"></i><b class="num" id="mvB">—</b></div></div>
-      <button class="big" id="cmpBtn">${esc(M.on ? t('stop') : t('startMeas'))}</button></div>
+        <div class="meter"><span>MIC</span><s class="led"><i id="mtB"></i></s><b class="num" id="mvB">—</b></div></div>
+      <button class="big" id="cmpBtn">${esc(M.on ? t('stop') : t('startMeas'))}</button><kbd class="hidem" title="Space">␣ Space</kbd></div>
       <p class="bad" id="cmpErr" style="margin:8px 0 0">${esc(M.err)}</p></div>
     <div class="row" style="margin-bottom:12px">${seg('view', s.view, [['2d', t('view2d')], ['3d', t('view3d')], ['map', t('viewMap')]])}</div>
     <div class="split"><div class="grid" style="gap:10px">
@@ -990,8 +1001,10 @@ V.compare = {
       <h2 style="margin-top:16px">${esc(t('traces'))}</h2>
       <div class="row"><input id="trName" type="text" placeholder="${esc(t('traceName'))}" style="flex:1"><button id="capBtn">${esc(t('capture'))}</button><button class="ghost" id="resetBtn">${esc(t('resetAvg'))}</button></div>
       <div id="trList" style="margin-top:8px">${s.traces.map((tr, i) => `<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)">
-        <label class="row" style="color:var(--ink);gap:8px;margin:0"><input type="checkbox" data-trv="${i}" style="width:20px;min-height:20px"${tr.show ? ' checked' : ''}><i style="width:14px;height:4px;background:${TRC[i % TRC.length]};display:inline-block"></i>${esc(tr.name)}</label>
+        <label class="row" style="color:var(--ink);gap:8px;margin:0"><input type="checkbox" data-trv="${i}" style="width:20px;min-height:20px"${tr.show ? ' checked' : ''}><i style="width:14px;height:4px;background:${trCol(tr, i)};display:inline-block"></i>${esc(tr.name)}${tr.avg ? ' <span class="badge">' + esc(t('trAvgTag')) + '</span>' : ''}</label>
         <button class="ghost" data-trd="${i}" style="min-height:34px;padding:4px 10px">✕</button></div>`).join('')}</div>
+      ${s.traces.filter(x => x.show && !x.avg).length >= 2 ? `<div class="row" style="margin-top:8px"><button class="ghost" id="avgBtn">${esc(t('avgBtn'))}</button></div><p class="note" style="margin-top:4px">${esc(t('avgNote'))}</p>` : ''}
+      ${this.eqBox(s)}
       ${this.symBox(s)}
       ${this.saveBox(s)}
     </div></div>
@@ -1030,7 +1043,7 @@ V.compare = {
       drawAll = () => { dSpec(); dMag(); dPh(); };
     }
     const meters = () => { [['A', 0], ['B', 1]].forEach(([k, i]) => { const v = M.peak[i], el = $('#mt' + k), tx = $('#mv' + k); if (!el) return;
-      el.style.width = Math.max(0, Math.min(100, (v + 60) / 60 * 100)) + '%'; el.style.background = v > -1 ? 'var(--bad)' : v > -12 ? 'var(--warn)' : 'var(--accent)'; tx.textContent = M.on ? fx(v, 0) : '—'; }); };
+      el.style.width = Math.max(0, Math.min(100, (v + 60) / 60 * 100)) + '%'; el.parentNode.classList.toggle('clip', v > -1); tx.textContent = M.on ? fx(v, 0) : '—'; }); };
     const loop = () => { cancelAnimationFrame(M.raf); const tick = now => {
       if (!M.on) return; if (now - M.last > 90) { M.last = now; if (cmpFrame(s)) drawAll(); meters(); }
       if (s.track && now - M.lastTrack > 1000) { M.lastTrack = now; const r = findDelay(); if (r && r.strength > 20) { s.delayMs = Math.round(r.ms * 1000) / 1000; $('#f_delayMs').value = s.delayMs; $('#dDist').textContent = fx(s.delayMs / 1000 * C(), 2) + ' m'; } showFind(r); }
@@ -1060,9 +1073,15 @@ V.compare = {
     $('#cohSl').oninput = e => { s.cohMin = +e.target.value; $('#cohOut').textContent = Math.round(s.cohMin * 100) + '%'; save(); if (!M.on) drawAll(); };
     $('#calCb').onchange = e => { s.useCal = e.target.checked; save(); };
     $('#resetBtn').onclick = reset;
-    $('#capBtn').onclick = () => { if (!M.disp) { toast(t('needSignal')); return; }
-      s.traces.push({ name: $('#trName').value.trim() || `${t('traces')} ${s.traces.length + 1}`, show: true, dly: +s.delayMs || 0, fftN: +s.fftN, sm: s.smooth, pts: M.disp.map(p => [Math.round(p.f * 10) / 10, +p.mag.toFixed(2), +p.ph.toFixed(1), +p.coh.toFixed(3)]) });
-      if (s.traces.length > 8) s.traces.shift(); save(); go('compare'); };
+    const ab = $('#avgBtn', root); if (ab) ab.onclick = async () => { const r = trAverage(s.traces.filter(x => x.show && !x.avg)); if (!r) { toast(t('avgGrid')); return; }
+      if (s.traces.length >= 8) { if (!(await confirmBox(t('trFull').replace('{n}', s.traces[0].name)))) return; s.traces.shift(); }
+      r.id = trId(); r.c = trFree(s.traces); s.traces.push(r); s.eqId = r.id; save(); go('compare'); };
+    const eqs = $('#eqSel', root); if (eqs) eqs.onchange = () => { s.eqId = eqs.value; save(); go('compare'); };
+    const eqc = $('#eqCopy', root); if (eqc) eqc.onclick = () => { const E = this.eqRes(s); if (E) copyText(eqText(E)); };
+    $('#capBtn').onclick = async () => { if (!M.disp) { toast(t('needSignal')); return; }
+      if (s.traces.length >= 8) { if (!(await confirmBox(t('trFull').replace('{n}', s.traces[0].name)))) return; s.traces.shift(); }
+      s.traces.push({ id: trId(), c: trFree(s.traces), name: $('#trName').value.trim() || `${t('traces')} ${s.traces.length + 1}`, show: true, dly: +s.delayMs || 0, fftN: +s.fftN, sm: s.smooth, pts: M.disp.map(p => [Math.round(p.f * 10) / 10, +p.mag.toFixed(2), +p.ph.toFixed(1), +p.coh.toFixed(3)]) });
+      save(); go('compare'); };
     $$('[data-trv]', root).forEach(c => c.onchange = () => { s.traces[+c.dataset.trv].show = c.checked; save(); drawAll(); });
     $$('[data-trd]', root).forEach(b => b.onclick = () => { s.traces.splice(+b.dataset.trd, 1); save(); go('compare'); });
     $('#irLab').onchange = e => { s.irLab = e.target.value.trim().slice(0, 40); save(); };
@@ -1073,7 +1092,7 @@ V.compare = {
       // next step of a guided L → R sequence: same position for R, then the next position
       if (ch === 'L') s.irCh = 'R'; else { if (ch === 'R') s.irCh = 'L'; const m2 = lab.match(/^(.*?)(\d+)$/); s.irLab = m2 ? m2[1] + (+m2[2] + 1) : lab + ' 2'; }
       save(); toast(t('irSaved').replace('{lab}', lab + (ch !== 'all' ? ' · ' + ch : ''))); go('compare'); };
-    ['symA', 'symB'].forEach(k => { const el = $('#' + k, root); if (el) el.onchange = () => { s[k] = +el.value; save(); go('compare'); }; });
+    ['symA', 'symB'].forEach(k => { const el = $('#' + k, root); if (el) el.onchange = () => { s[k] = +el.value; s[k + 'id'] = (s.traces[+el.value] || {}).id; save(); go('compare'); }; });
     const sf = $('#symFig', root); if (sf) canvasIn(sf, (g, W, H) => { const R = me.symRes(s); if (R && R.r) drawSym(g, W, H, [{ r: R.r, col: css('--accent') }]); });
     if (s.view === '2d') ['#fSpec', '#fMag', '#fPh'].forEach(id => { const f = $(id, root);
       f.addEventListener('pointermove', e => { M.cursor = e.clientX - f.getBoundingClientRect().left; if (!M.on) drawAll(); });
@@ -1100,9 +1119,28 @@ V.compare = {
       <div class="grid g2"><div class="f"><label for="irLab">${esc(t('rmPos'))}</label><input id="irLab" type="text" value="${esc(lab)}"></div><div><label>${esc(t('rmCh'))}</label>${seg('irCh', ch, [['all', t('chAll')], ['L', 'L'], ['R', 'R'], ['S', 'Sub']])}</div></div>
       <button id="irSave">${esc(t('irSave'))}</button>`;
   },
+  eqRes(s) {
+    const id = s.tgt || 'none'; if (id === 'none' || !s.traces.length) return null;
+    const k = trIx(s.traces, s.eqId, s.traces.length - 1), tr = s.traces[k]; if (!tr) return null;
+    return { k, tr, ...eqSuggest(tr.pts.map(p => [p[0], p[1], p[3]]), f => interpTgt(TGT[id], f), Math.max(1, +s.tol || 3)) };
+  },
+  eqBox(s) {
+    if ((s.tgt || 'none') === 'none') return s.traces.length ? `<h2 style="margin-top:16px">${esc(t('eqTitle'))}</h2><p class="note" style="margin-top:0">${esc(t('eqNeedTgt'))}</p>` : '';
+    if (!s.traces.length) return `<h2 style="margin-top:16px">${esc(t('eqTitle'))}</h2><p class="note" style="margin-top:0">${esc(t('eqNeedTr'))}</p>`;
+    const E = this.eqRes(s); if (!E) return '';
+    const opt = s.traces.map((x, i) => `<option value="${esc(x.id)}"${i === E.k ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
+    const rows = E.bands.map((b, i) => `<tr><td class="n">${i + 1}</td><td>${esc(t(b.g < 0 ? 'eqCut' : 'eqBoost'))}</td><td class="n">${ltr(fx(b.f, b.f < 1000 ? 0 : 0) + ' Hz')}</td><td class="n ${b.g < 0 ? '' : 'ok'}">${ltr((b.g > 0 ? '+' : '') + fx(b.g, 1) + ' dB')}</td><td class="n">${fx(b.q, 1)}</td></tr>`).join('');
+    return `<h2 style="margin-top:16px">${esc(t('eqTitle'))}</h2>
+      <div class="f"><label for="eqSel">${esc(t('eqFor'))}</label><select id="eqSel">${opt}</select></div>
+      ${E.bands.length ? `<table class="tight" style="margin-top:8px"><thead><tr><th class="n">#</th><th>${esc(t('eqType'))}</th><th class="n">${esc(t('eqFreq'))}</th><th class="n">${esc(t('eqGain'))}</th><th class="n">Q</th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="grid g2" style="margin-top:8px">${stat(t('eqBefore'), ltr('±' + fx(E.rms0, 1) + ' dB'))}${stat(t('eqAfter'), ltr('±' + fx(E.rms1, 1) + ' dB'), 'ok')}</div>
+        <div class="row" style="margin-top:8px"><button class="ghost" id="eqCopy">${esc(t('eqCopy'))}</button></div>` : `<p class="note">${esc(t('eqNone'))}</p>`}
+      ${E.narrow.map(f => `<p class="note warn" style="margin:6px 0 0">${esc(t('eqNarrow').replace('{f}', fx(f, 0)))}</p>`).join('')}
+      <p class="note" style="margin-top:6px">${esc(tr0(E.tr) ? t('eqNoteAvg') : t('eqNote1'))}</p>`;
+  },
   symRes(s) {
     const n = s.traces.length; if (n < 2) return null;
-    const a = Math.min(n - 1, s.symA ?? 0), b = Math.min(n - 1, s.symB ?? 1); if (a === b) return { a, b, r: null };
+    const a = trIx(s.traces, s.symAid, s.symA ?? 0), b = trIx(s.traces, s.symBid, s.symB ?? 1); s.symAid = s.traces[a].id; s.symBid = s.traces[b].id; if (a === b) return { a, b, r: null };
     const A = s.traces[a], B = s.traces[b];
     let pol = null;   // polarity: remove the linear phase (arrival-time difference) first, then look for a consistent ~180° offset
     if (A.pts.length === B.pts.length) {
@@ -1145,7 +1183,7 @@ V.compare = {
     const pad = { l: 46, r: 12, t: 26, b: 24 }; const { x, y, fOf } = axes(g, W, H, pad, -24, 24, 6, 'dB', fr);
     g.save(); g.beginPath(); g.rect(pad.l, pad.t - 2, W - pad.l - pad.r, H - pad.t - pad.b + 4); g.clip();
     g.strokeStyle = css('--muted'); g.lineWidth = 1; g.beginPath(); g.moveTo(pad.l, y(0)); g.lineTo(W - pad.r, y(0)); g.stroke();
-    s.traces.forEach((tr, i) => { if (tr.show) this.line(g, tr.pts.map(([f, mag]) => ({ f, mag, coh: 1 })), x, y, 'mag', TRC[i % TRC.length], 1.4); });
+    s.traces.forEach((tr, i) => { if (tr.show) this.line(g, tr.pts.map(([f, mag]) => ({ f, mag, coh: 1 })), x, y, 'mag', trCol(tr, i), tr.avg ? 2.2 : 1.4); });
     this.target(g, W, H, s, x, y, pad, fr);
     if (M.disp) {
       const yc = v => pad.t + (1 - v) * (H - pad.t - pad.b) * 0.35;   // coherence 0–1 drawn in the top third
@@ -1158,7 +1196,7 @@ V.compare = {
   drawPh(g, W, H, s, fr) {
     const pad = { l: 46, r: 12, t: 26, b: 24 }; const { x, y, fOf } = axes(g, W, H, pad, -180, 180, 90, '°', fr);
     g.save(); g.beginPath(); g.rect(pad.l, pad.t - 2, W - pad.l - pad.r, H - pad.t - pad.b + 4); g.clip();
-    s.traces.forEach((tr, i) => { if (tr.show) this.dots(g, tr.pts.map(([f, , ph]) => ({ f, ph, coh: 1 })), x, y, TRC[i % TRC.length], 0); });
+    s.traces.forEach((tr, i) => { if (tr.show && !tr.avg) this.dots(g, tr.pts.map(([f, , ph]) => ({ f, ph, coh: 1 })), x, y, trCol(tr, i), 0); });
     if (M.disp) this.dots(g, M.disp, x, y, css('--accent'), s.cohMin);
     g.restore();
     this.cursor(g, W, H, pad, fOf, p => `${fx(p.ph, 0)}°`);
@@ -1170,6 +1208,48 @@ V.compare = {
     g.stroke();
   }
 };
+/* spatial average: power average of magnitude over the shown traces (same grid only); phase is not averaged because
+   it means nothing across positions; coherence keeps the worst value so weak bins stay weak */
+function trAverage(T) {
+  if (T.length < 2) return null; const n = T[0].pts.length; if (T.some(x => x.pts.length !== n || Math.abs(x.pts[0][0] - T[0].pts[0][0]) > 0.5)) return null;
+  const pts = T[0].pts.map((p, i) => { let e = 0, c = 1; T.forEach(x => { e += 10 ** (x.pts[i][1] / 10); c = Math.min(c, x.pts[i][3] ?? 1); }); return [p[0], +(10 * Math.log10(e / T.length)).toFixed(2), 0, +c.toFixed(3)]; });
+  return { name: `${t('trAvg')} (${T.length})`, avg: true, show: true, dly: 0, fftN: T[0].fftN, sm: T[0].sm, of: T.map(x => x.name), pts };
+}
+const tr0 = tr => !!(tr && tr.avg);
+// RBJ peaking filter magnitude in dB at f (48 kHz reference, as on most consoles)
+function peqDb(f, f0, g, q) { const fs = 48000, A = 10 ** (g / 40), w0 = 2 * Math.PI * f0 / fs, al = Math.sin(w0) / (2 * q), w = 2 * Math.PI * f / fs;
+  const b0 = 1 + al * A, b1 = -2 * Math.cos(w0), b2 = 1 - al * A, a0 = 1 + al / A, a1 = b1, a2 = 1 - al / A;
+  const H = (c0, c1, c2) => { const re = c0 + c1 * Math.cos(w) + c2 * Math.cos(2 * w), im = -(c1 * Math.sin(w) + c2 * Math.sin(2 * w)); return re * re + im * im; };
+  return 10 * Math.log10(H(b0, b1, b2) / H(a0, a1, a2)); }
+/* EQ suggestions from the deviation to the target, per 1/3 octave from 40 Hz to 16 kHz.
+   Cuts for peaks (down to −12 dB); boosts only for broad dips (≥ 1 octave) and never above +3 dB — a narrow dip is usually
+   a cancellation from timing or placement, which EQ cannot fill. At most 5 bands, greedy: the largest error first. */
+const EQF = NOM.filter(f => f >= 40 && f <= 16000);
+function eqSuggest(pts, tgt, tol) {
+  const lv = EQF.map(fc => { const lo = fc / 2 ** (1 / 6), hi = fc * 2 ** (1 / 6); let p = 0, n = 0; for (const q of pts) if (q[0] >= lo && q[0] < hi && (q[2] == null || q[2] >= 0.5) && Number.isFinite(q[1])) { p += 10 ** (q[1] / 10); n++; } return n ? 10 * Math.log10(p / n) : null; });
+  const raw = EQF.map((f, i) => lv[i] == null ? null : lv[i] - tgt(f)); const mid = raw.filter((v, i) => v != null && EQF[i] >= 100 && EQF[i] <= 8000).sort((a, b) => a - b);
+  if (mid.length < 6) return { bands: [], narrow: [], rms0: 0, rms1: 0 };
+  const off = mid[mid.length >> 1], dev = raw.map(v => v == null ? null : v - off), rms = d => { const v = d.filter(x => x != null); return Math.sqrt(v.reduce((a, x) => a + x * x, 0) / v.length); };
+  const rms0 = rms(dev), bands = [], narrow = [], skip = new Set();
+  for (let it = 0; it < 12 && bands.length < 5; it++) {
+    let bi = -1; dev.forEach((v, i) => { if (v != null && !skip.has(i) && Math.abs(v) > tol && (bi < 0 || Math.abs(v) > Math.abs(dev[bi]))) bi = i; }); if (bi < 0) break;
+    const pk = dev[bi], sg = Math.sign(pk); let lo = bi, hi = bi;
+    while (lo > 0 && dev[lo - 1] != null && dev[lo - 1] * sg >= Math.abs(pk) / 2) lo--; while (hi < dev.length - 1 && dev[hi + 1] != null && dev[hi + 1] * sg >= Math.abs(pk) / 2) hi++;
+    const bw = (hi - lo + 1) / 3;
+    if (sg < 0 && bw < 1) { narrow.push(EQF[bi]); for (let i = lo; i <= hi; i++) skip.add(i); continue; }
+    const g = sg > 0 ? Math.max(-12, -pk) : Math.min(3, -pk), r = 2 ** Math.max(1 / 3, bw), q = Math.max(0.5, Math.min(6, Math.sqrt(r) / (r - 1)));
+    const f0 = EQF[bi]; bands.push({ f: f0, g: +g.toFixed(1), q: +q.toFixed(1) });
+    for (let i = 0; i < dev.length; i++) if (dev[i] != null) dev[i] += peqDb(EQF[i], f0, g, q);
+    if (sg < 0) for (let i = lo; i <= hi; i++) skip.add(i);   // one boost per dip, whatever is left is placement
+  }
+  bands.sort((a, b) => a.f - b.f); return { bands, narrow: narrow.sort((a, b) => a - b), rms0, rms1: rms(dev) };
+}
+const eqText = E => `${E.tr.name}\n` + E.bands.map((b, i) => `${i + 1}. ${b.f} Hz  ${b.g > 0 ? '+' : ''}${b.g} dB  Q ${b.q}`).join('\n');
+const trId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const trFree = T => { const used = new Set(T.map(x => x.c)); for (let k = 0; k < 8; k++) if (!used.has(k)) return k; return T.length % 8; };
+const trCol = (tr, i) => TRC[(tr.c ?? i) % TRC.length];
+function trMigrate(T) { let ch = false; T.forEach((tr, i) => { if (!tr.id) { tr.id = trId() + i; ch = true; } if (tr.c == null) { tr.c = i % 8; ch = true; } }); return ch; }
+const trIx = (T, id, def) => { const k = id ? T.findIndex(x => x.id === id) : -1; return k >= 0 ? k : Math.min(T.length - 1, def); };
 const TRC = ['#f2b33d', '#ff6b9a', '#8fb7ff', '#b98cff', '#ffffff', '#ff9f5a', '#7fe0a0', '#e0e07f'];
 
 /* Sub arrays */
@@ -1538,7 +1618,7 @@ function analyseIR(raw, fs, label, src) {
   const bp = bandIR(ir.subarray(0, Math.min(ir.length, Math.round(fs * 0.05))), fs, 300, 3000), p0 = Math.max(0, pi - st0 - Math.round(fs * 0.002));
   const pol = Array.from(bp.subarray(p0, Math.min(bp.length, p0 + Math.round(fs * 0.01))), v => Math.round(v / pk * 1000) / 1000);
   return { id: 'm' + Date.now().toString(36), label, src: src || 'cmp', ch: 'all', lvl: Math.round(off * 10) / 10, pol, fs, len: +(raw.length / fs).toFixed(2), bb, bands,
-    etc: etcDb, etcMs: 1, echoes: echoes.slice(0, 6), third: t3.map(([f, v]) => [f, Math.round((v - off) * 10) / 10]), thirdG };
+    etc: etcDb, etcMs: 1, csd: csdOf(ir, fs), echoes: echoes.slice(0, 6), third: t3.map(([f, v]) => [f, Math.round((v - off) * 10) / 10]), thirdG };
 }
 function parseWav(buf) {
   const v = new DataView(buf); if (v.byteLength < 44 || v.getUint32(0, false) !== 0x52494646) throw new Error('wav');
@@ -1719,18 +1799,21 @@ function planCalc(s, P) {
     const L = mains.find(m => m.k === 'L'), R = mains.find(m => m.k === 'R');
     const lr = L && R ? (d3(L, r) - d3(R, r)) / c * 1000 : null;
     let bass = null;
-    if (subs.length && !outd) { const re = new Float64Array(freqs.length), im = new Float64Array(freqs.length);
-      subs.forEach(sb => { const h = modalAt(P, modes, { x: sb.x, y: sb.y, z: sb.z ?? 0.4 }, r, freqs, Tlow); for (let k = 0; k < freqs.length; k++) { re[k] += h.re[k]; im[k] += h.im[k]; } });
+    if (subs.length) { const re = new Float64Array(freqs.length), im = new Float64Array(freqs.length);
+      subs.forEach(sb => { const h = outd ? (() => { const d = Math.max(0.3, d3({ ...sb, z: sb.z ?? 0.4 }, r)), o = { re: new Float64Array(freqs.length), im: new Float64Array(freqs.length) }; freqs.forEach((f, k) => { const kk = 2 * Math.PI * f / c; o.re[k] = Math.cos(-kk * d) / d; o.im[k] = Math.sin(-kk * d) / d; }); return o; })()
+          : modalAt(P, modes, { x: sb.x, y: sb.y, z: sb.z ?? 0.4 }, r, freqs, Tlow);
+        const dl = (+sb.dly || 0) / 1000, sg = sb.pol === -1 ? -1 : 1;
+        for (let k = 0; k < freqs.length; k++) { const w = -2 * Math.PI * freqs[k] * dl, cr = sg * Math.cos(w), ci = sg * Math.sin(w); re[k] += h.re[k] * cr - h.im[k] * ci; im[k] += h.re[k] * ci + h.im[k] * cr; } });
       const raw = Array.from(re, (v, k) => 10 * Math.log10(v * v + im[k] * im[k] + 1e-60));
       bass = raw.map((_, k) => { let a = 0, n = 0; for (let j = Math.max(0, k - 2); j <= Math.min(raw.length - 1, k + 2); j++) { a += 10 ** (raw[j] / 10); n++; } return 10 * Math.log10(a / n); }); }
     return { i, name: q.name || `${i + 1}`, dmin: ds.length ? Math.min(...ds) : NaN, dmean: ds.length ? ds.reduce((a, b) => a + b, 0) / ds.length : NaN, lr, bass }; });
   const best = Math.min(...seats.map(q => q.dmean));
   seats.forEach(q => q.lvl = 20 * Math.log10(best / q.dmean));
   let bassSD = NaN;
-  if (subs.length && !outd && seats.length >= 2) { const idx = freqs.map((f, i) => f >= 40 && f <= 120 ? i : -1).filter(i => i >= 0), allM = seats.map(q => idx.reduce((a, i) => a + q.bass[i], 0) / idx.length), g = allM.reduce((a, b) => a + b, 0) / allM.length;
+  if (subs.length && seats.length >= 2) { const idx = freqs.map((f, i) => f >= 40 && f <= 120 ? i : -1).filter(i => i >= 0), allM = seats.map(q => idx.reduce((a, i) => a + q.bass[i], 0) / idx.length), g = allM.reduce((a, b) => a + b, 0) / allM.length;
     seats.forEach((q, k) => { q.bassOff = allM[k] - g; q.bass = q.bass.map(v => v - g); });
     let acc = 0, n = 0; idx.forEach(i => { const v = seats.map(q => q.bass[i]), mu = v.reduce((a, b) => a + b, 0) / v.length; acc += v.reduce((a, x) => a + (x - mu) ** 2, 0) / v.length; n++; }); bassSD = Math.sqrt(acc / n); }
-  else if (subs.length && !outd && seats.length) { const g = seats[0].bass.reduce((a, b) => a + b, 0) / seats[0].bass.length; seats[0].bass = seats[0].bass.map(v => v - g); }
+  else if (subs.length && seats.length) { const g = seats[0].bass.reduce((a, b) => a + b, 0) / seats[0].bass.length; seats[0].bass = seats[0].bass.map(v => v - g); }
   const sbir = [];
   if (!outd) spk.forEach(x => { const walls = [['front', 'الجدار الأمامي', x.y], ['side', 'الجدار الجانبي', Math.min(x.x, P.W - x.x)]];
     walls.forEach(([w, wa, d]) => { const f = c / (4 * Math.max(0.05, d)); if (f >= 50 && f <= (x.k === 'S' ? 120 : 300) && d >= 0.3) sbir.push({ spk: spkName(x.k), wall: w === 'front' ? 'front wall' : 'side wall', wallAr: wa, d, f }); }); });
@@ -1748,9 +1831,9 @@ V.room = {
   html() {
     const s = st('room', this.def); s.meas = (Array.isArray(s.meas) ? s.meas : []).filter(m => m && m.bb && Array.isArray(m.bands) && Array.isArray(m.third) && Array.isArray(m.etc));
     const sp = spaceOf(), D = roomDiag(s), P = D.P;
-    const tabs = [['data', sp === 'outdoor' ? t('rmAir') : t('rmData')], ['plan', t('rmPlan')], ['meas', t('rmMeas')], ['diag', t('rmDiag')]];
+    const tabs = [['data', sp === 'outdoor' ? t('rmAir') : t('rmData')], ['plan', t('rmPlan')], ['v3d', t('rm3d')], ['meas', t('rmMeas')], ['diag', t('rmDiag')]];
     const sc = D.score, scCls = sc == null ? '' : sc >= 80 ? 'ok' : sc >= 60 ? 'warn' : 'bad';
-    const head = `<div class="card rmhead"><div class="rmscore ${scCls}"><b>${sc == null ? '—' : sc}</b><span>${esc(t('rmScore'))}</span><small>${esc(t('basis_' + D.basis))}</small></div>
+    const head = `<div class="card rmhead"><div class="rmscore ${scCls}">${gaugeSvg(sc)}<b>${sc == null ? '—' : sc}</b><span>${esc(t('rmScore'))}</span><small>${esc(t('basis_' + D.basis))}</small></div>
       <div class="grid g3" style="flex:1">${sp !== 'outdoor' ? stat(t('rmVol'), fx(P.V, 0) + ' m³') + stat(t('rmRT'), fx(P.Tmid, 2) + ' s') + stat(t('rmSch'), fx(P.fsch, 0) + ' Hz')
         : stat(t('speed'), fx(C(), 1) + ' m/s') + stat(t('temp'), fx(temp(), 0) + ' °C') + stat(t('hum'), fx(hum(), 0) + ' %')}</div>
       <div class="rmcats">${D.items.some(x => x.cat === 'sys' && x.sev !== 'ok') ? `<span class="cat sys">${esc(t('cat_sys'))} <b>${D.items.filter(x => x.cat === 'sys' && x.sev !== 'ok').length}</b></span>` : ''}${['eq', 'place', 'treat'].map(k => `<span class="cat ${k}">${esc(t('cat_' + k))} <b>${D.items.filter(x => x.cat === k && (x.sev === 'warn' || x.sev === 'bad')).length}</b></span>`).join('')}</div></div>`;
@@ -1791,6 +1874,19 @@ V.room = {
       ${theory(S.lang === 'ar' ? 'سابين: T = 0.161·V/A. آيرنغ أدق في القاعات كثيرة الامتصاص: T = 0.161·V/(−S·ln(1−ᾱ) + 4mV)، حيث 4mV امتصاص الهواء. الهدف من DIN 18041 للقاعات المشغولة (موسيقى 0.45·log V + 0.07، كلام 0.37·log V − 0.14) ومن EBU Tech 3276 للاستوديو (0.25·(V/100)^⅓). تردد Schroeder = 2000·√(T/V): تحته تسيطر رنينات الغرفة وفوقه تسيطر السماعة. المسافة الحرجة = 0.057·√(Q·V/T): بعدها يصبح الصوت المرتد أقوى من المباشر.' : 'Sabine: T = 0.161·V/A. Eyring is more accurate in absorbent rooms: T = 0.161·V/(−S·ln(1−ᾱ) + 4mV), where 4mV is air absorption. Targets from DIN 18041 for occupied rooms (music 0.45·log V + 0.07, speech 0.37·log V − 0.14) and EBU Tech 3276 for studios (0.25·(V/100)^⅓). Schroeder frequency = 2000·√(T/V): below it room modes dominate, above it the speaker does. Critical distance = 0.057·√(Q·V/T): beyond it reverberant sound is louder than direct sound.')}`;
   },
 
+  t_v3d(s, D, P, sp) {
+    const ok = window.M3D && M3D.ok, ly = s.layer || 'cov', outd = sp === 'outdoor';
+    const modes = outd ? [] : roomModes(P.L, P.W, P.H, Math.min(200, Math.max(80, P.fsch * 1.5))).slice(0, 24);
+    const layers = [['cov', t('ly_cov')], ['bass', t('ly_bass')], ...(outd ? [] : [['mode', t('ly_mode')]]), ['none', t('ly_none')]];
+    return `<div class="split"><div class="grid" style="gap:12px"><div class="fig v3d" id="r3d" style="min-height:480px">${ok ? '' : `<p class="note" style="padding:20px">${esc(t('no3d'))}</p>`}<div class="legend">${esc(t('v3dHint'))}</div></div>
+      ${ly !== 'none' ? `<div class="card" style="padding:12px 16px"><div class="cbarH ${ly === 'mode' ? 'signed' : ''}"><i></i></div><div class="row" style="justify-content:space-between"><span class="num">${ly === 'mode' ? '−' : ly === 'cov' ? '−24 dB' : '−15 dB'}</span><span>${esc(t('lyl_' + ly))}</span><span class="num">${ly === 'mode' ? '+' : ly === 'cov' ? '0 dB' : '+9 dB'}</span></div></div>` : ''}</div>
+      <div class="grid" style="gap:16px"><div class="card"><h2>${esc(t('rm3dLayer'))}</h2>${seg('layer', ly, layers)}<div style="height:12px"></div>
+        ${ly === 'cov' ? `<label>${esc(t('spBand'))}</label>${seg('cband', String(s.cband || 2000), [500, 1000, 2000, 4000, 8000].map(f => [String(f), fLab(f)]))}` : ''}
+        ${ly === 'bass' ? `<label for="bassF">${esc(t('rmBassF'))}: <b class="num" id="bassFv">${s.bassF || 63} Hz</b></label><input id="bassF" type="range" min="25" max="160" step="1" value="${s.bassF || 63}" style="width:100%">` : ''}
+        ${ly === 'mode' ? `<div class="f"><label for="modeSel">${esc(t('ly_mode'))}</label><select id="modeSel">${modes.map((m, i) => `<option value="${i}"${i === (s.modeI || 0) ? ' selected' : ''}>${fx(m.f, 1)} Hz · (${m.n.join(',')}) · ${esc(t(['', 'ax', 'tang', 'obl'][m.type]))}</option>`).join('')}</select></div>` : ''}
+        <p class="note">${esc(t('lyd_' + ly))}</p></div>
+        <div class="card"><h2>${esc(t('rmSpk'))}</h2><p class="note" style="margin-top:0">${esc(t('rm3dSpkNote'))}</p><a href="#spk">${esc(t('navSpk'))}</a></div></div></div>`;
+  },
   t_plan(s, D, P) {
     const pl = planCalc(s, P);
     return `<div class="split"><div class="grid" style="gap:16px"><div class="fig" id="planFig" style="min-height:440px;touch-action:none;cursor:grab"><div class="legend">${esc(t('rmPlanLeg'))}</div></div>
@@ -1798,7 +1894,9 @@ V.room = {
       <div class="grid" style="gap:16px"><div class="card"><h2>${esc(t('rmSeatTbl'))}</h2><div class="scroll"><table class="tight"><thead><tr><th>${esc(t('rmSeat'))}</th><th class="n">${esc(t('rmDistS'))}</th><th class="n">L−R</th><th class="n">${esc(t('rmLvl'))}</th><th class="n">${esc(t('rmBass'))}</th></tr></thead><tbody id="seatRows">${this.seatRows(pl, P)}</tbody></table></div>
         <button class="ghost" id="seatAdd" style="margin-top:10px"${s.plan.seats.length >= 8 ? ' disabled' : ''}>+ ${esc(t('rmAddSeat'))}</button><p class="note">${esc(t('rmPlanNote'))}</p></div>
         <div class="card"><h2>${esc(t('rmSpk'))}</h2>${s.plan.spk.map((x, i) => `<div class="grid g3"><div class="f"><label>${esc(spkName(x.k))} · x (m)</label><input data-sp="${i}" data-f="x" type="number" step="0.1" value="${fx(x.x, 2)}"></div>
-          <div class="f"><label>y (m)</label><input data-sp="${i}" data-f="y" type="number" step="0.1" value="${fx(x.y, 2)}"></div><div class="f"><label>${esc(t('rmHgt'))}</label><div class="row" style="flex-wrap:nowrap"><input data-sp="${i}" data-f="z" type="number" step="0.1" value="${fx(x.z, 2)}">${x.k === 'S' && s.plan.spk.filter(o => o.k === 'S').length > 1 ? `<button class="ghost" data-sprm="${i}" aria-label="${esc(t('remove'))}">✕</button>` : ''}</div></div></div>`).join('')}
+          <div class="f"><label>y (m)</label><input data-sp="${i}" data-f="y" type="number" step="0.1" value="${fx(x.y, 2)}"></div><div class="f"><label>${esc(t('rmHgt'))}</label><div class="row" style="flex-wrap:nowrap"><input data-sp="${i}" data-f="z" type="number" step="0.1" value="${fx(x.z, 2)}">${x.k === 'S' && s.plan.spk.filter(o => o.k === 'S').length > 1 ? `<button class="ghost" data-sprm="${i}" aria-label="${esc(t('remove'))}">✕</button>` : ''}</div></div></div>
+          <div class="grid g3" style="margin:-4px 0 12px"><div class="f"><label>${esc(t('spType'))}</label><select data-spt="${i}">${Object.keys(SPK).filter(k => (x.k === 'S') === (SPK[k].kind !== 'horn')).map(k => `<option value="${k}"${k === (x.type || (x.k === 'S' ? 'sub' : 'pt90x60')) ? ' selected' : ''}>${esc(t('spk_' + k))}</option>`).join('')}</select></div>
+          ${x.k === 'S' ? `<div class="f"><label>${esc(t('alDelay'))}</label><input data-sp="${i}" data-f="dly" type="number" step="0.1" value="${fx(+x.dly || 0, 2)}"></div><div class="f"><label>${esc(t('polarity'))}</label><select data-spp="${i}"><option value="1"${x.pol !== -1 ? ' selected' : ''}>${esc(t('normal'))}</option><option value="-1"${x.pol === -1 ? ' selected' : ''}>${esc(t('inverted'))}</option></select></div>` : ''}</div>`).join('')}
         <button class="ghost" id="subAdd"${s.plan.spk.filter(o => o.k === 'S').length >= 4 ? ' disabled' : ''}>+ ${esc(t('rmAddSub'))}</button><p class="note">${esc(t('rmSubNote'))}</p></div></div></div>
       ${theory(S.lang === 'ar' ? 'المحور x عبر عرض القاعة، والمحور y من الجدار الأمامي نحو الخلف. الجهير في كل مقعد محسوب من مجموع رنينات الغرفة (كل ساب يُجمع بطوره) مع تخميد من زمن الارتداد عند 125 Hz، وهو تقدير للمقارنة بين المقاعد وليس قياساً. الفرق L−R أكبر من 1 ms ينقل الصورة نحو السماعة الأقرب. إلغاء الحدود (SBIR) يحدث عند c/(4d) حيث d بعد السماعة عن الجدار.' : 'x runs across the width, y from the front wall to the back. Bass at each seat comes from a modal sum of the room modes (every sub added with its phase), damped by the 125 Hz reverberation time: an estimate for comparing seats, not a measurement. An L−R difference above 1 ms pulls the image toward the nearer speaker. Boundary cancellation (SBIR) falls at c/(4d), where d is the speaker distance to the wall.')}`;
   },
@@ -1811,6 +1909,7 @@ V.room = {
     const m = s.meas[s.sel] || s.meas[0], has = !!(M.avg && M.cnt);
     return `<div class="split"><div class="grid" style="gap:16px">
       <div class="fig short" id="decFig" style="min-height:280px"><div class="legend" style="top:8px;bottom:auto">${esc(t('rmDecLeg'))}</div></div>
+      ${m && m.csd ? `<div class="fig v3d" id="csd3d" style="min-height:360px"><div class="legend">${esc(t('rmCsd'))} · ${esc(t('v3dHint'))}</div></div>` : m ? `<p class="note">${esc(t('rmCsdOld'))}</p>` : ''}
       <div class="fig short" id="etcFig" style="min-height:220px"><div class="legend" style="top:8px;bottom:auto">ETC · ${esc(t('rmEtcLeg'))}</div></div>
       <div class="fig short" id="seatFig" style="min-height:240px"><div class="legend" style="top:8px;bottom:auto">${esc(t('rmSeatLeg'))}</div></div></div>
       <div class="grid" style="gap:16px"><div class="card"><h2>${esc(t('rmAddMeas'))}</h2>${field('mlabel', t('rmPos'), s.mlabel || `${t('rmSeat')} ${s.meas.length + 1}`, { type: 'text' })}
@@ -1849,7 +1948,7 @@ V.room = {
 
   bind(root) {
     const s = st('room', this.def), me = this, P = roomPredict(s), sp = spaceOf();
-    $$('[data-seg]', root).forEach(b => b.onclick = () => { s[b.dataset.seg] = b.dataset.v; save(); go('room'); });
+    $$('[data-seg]', root).forEach(b => b.onclick = () => { s[b.dataset.seg] = b.dataset.seg === 'cband' ? +b.dataset.v : b.dataset.v; save(); go('room'); });
     $$('[data-k]', root).forEach(el => el.addEventListener('change', () => { const k = el.dataset.k;
       if (k.startsWith('mat_')) s.mat[k.slice(4)] = el.value; else if (k === 'seats' || k === 'mlabel') s[k] = el.value; else { const v = parseFloat(el.value); if (!Number.isFinite(v)) return; s[k] = v; }
       save(); if (k !== 'mlabel') go('room'); }));
@@ -1861,6 +1960,16 @@ V.room = {
       canvasIn($('#modeFig', root), (g, W, H) => me.drawModes(g, W, H, P));
     }
     if (s.tab === 'plan') this.bindPlan(root, s, P);
+    if (s.tab === 'v3d' && window.M3D && M3D.ok) {
+      const ly = s.layer || 'cov', outd = sp === 'outdoor', modes = outd ? [] : roomModes(P.L, P.W, P.H, Math.min(200, Math.max(80, P.fsch * 1.5))).slice(0, 24);
+      const model = () => { const pl = roomLayer(s, P, ly, { band: s.cband || 2000, f: s.bassF || 63, n: (modes[s.modeI || 0] || {}).n }), cl = o => ({ ...o, x: Math.max(0.1, Math.min(P.W - 0.1, +o.x)), y: Math.max(0.1, Math.min(P.L - 0.1, +o.y)) });
+        return { L: P.L, W: P.W, H: P.H, plane: pl, txt: { stage: t('stage'), w: t('rmW').replace(/ \(.*/, ''), l: t('rmL').replace(/ \(.*/, ''), h: t('rmH').replace(/ \(.*/, '') },
+          spk: s.plan.spk.map(cl).map(p => ({ ...p, name: p.k === 'S' ? t('sub') : p.k, cov: p.k !== 'S' ? (() => { const d = dirStats(p.type || 'pt90x60', s.cband || 2000); return { h: Math.min(170, d.h), v: Math.min(170, d.v) }; })() : null })),
+          seats: s.plan.seats.map(cl).map(q => { const v = layerAt(pl, P, q.x, q.y); return { ...q, v, t: v == null || ly === 'mode' ? '' : (v > 0 ? '+' : '') + fx(v, 1) + ' dB' }; }) }; };
+      const h = M3D.room($('#r3d', root), model()); V3D.push(h);
+      const bf = $('#bassF', root); if (bf) { bf.oninput = () => { $('#bassFv').textContent = bf.value + ' Hz'; }; bf.onchange = () => { s.bassF = +bf.value; save(); h.update(model()); }; }
+      const ms = $('#modeSel', root); if (ms) ms.onchange = () => { s.modeI = +ms.value; save(); h.update(model()); };
+    }
     if (s.tab === 'meas') {
       const add = (r, src) => { if (!r) return; if (r.err) { toast(r.err === 'rmIrShort' ? t('rmIrShort').replace('{len}', fx(r.len, 2)).replace('{need}', fx(2 * r.needT, 1)) : t(r.err)); return; }
         const lab = ($('#f_mlabel', root).value || '').trim() || `${t('rmSeat')} ${s.meas.length + 1}`; toast(t('working'));
@@ -1875,6 +1984,7 @@ V.room = {
       const m = s.meas[s.sel] || s.meas[0];
       canvasIn($('#decFig', root), (g, W, H) => me.drawDecay(g, W, H, m));
       canvasIn($('#etcFig', root), (g, W, H) => me.drawETC(g, W, H, m));
+      const cw = $('#csd3d', root); if (cw && window.M3D && M3D.ok) { const c = m.csd; V3D.push(M3D.waterfall(cw, { freqs: c.freqs, z: c.z, fmin: 20, fmax: 20000, top: 0, range: 60, t0: '0 ms', t1: `${Math.round((c.z.length - 1) * c.dt)} ms` })); }
       canvasIn($('#seatFig', root), (g, W, H) => me.drawSeats(g, W, H, s));
       const sf = $('#symFig', root); if (sf) canvasIn(sf, (g, W, H) => drawSym(g, W, H, roomPairs(s).map((p, i) => ({ r: p.r, col: TRC[i % TRC.length] }))));
     }
@@ -1902,6 +2012,8 @@ V.room = {
       const o = (drag.k === 'spk' ? pl.spk : pl.seats)[drag.i]; o.x = Math.max(0.1, Math.min(P.W - 0.1, Math.round(x * 10) / 10)); o.y = Math.max(0.1, Math.min(P.L - 0.1, Math.round(y * 10) / 10)); draw(); });
     const up = () => { if (!drag) return; drag = null; fig.style.cursor = 'grab'; save(); refresh(); };
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    $$('[data-spt]', root).forEach(el => el.onchange = () => { pl.spk[+el.dataset.spt].type = el.value; save(); refresh(); });
+    $$('[data-spp]', root).forEach(el => el.onchange = () => { pl.spk[+el.dataset.spp].pol = +el.value; save(); refresh(); });
     $$('[data-sp]', root).forEach(el => el.addEventListener('change', () => { const v = parseFloat(el.value); if (!Number.isFinite(v)) return; pl.spk[+el.dataset.sp][el.dataset.f] = v; save(); draw(); refresh(); }));
     $$('[data-sprm]', root).forEach(b => b.onclick = () => { pl.spk.splice(+b.dataset.sprm, 1); save(); go('room'); });
     $('#subAdd', root).onclick = () => { const sb = pl.spk.filter(o => o.k === 'S'); pl.spk.push({ k: 'S', x: Math.min(P.W - 0.5, (sb.length ? sb[sb.length - 1].x : 0) + P.W / 4), y: 0.8, z: 0.4 }); save(); go('room'); };
@@ -2094,13 +2206,14 @@ V.ring = {
     const pg = V.pag.res(st('pag', V.pag.def)), steps = t('rgSteps');
     return `<h1>${esc(t('rgTitle'))}</h1><p class="lead">${esc(t('rgLead'))}</p>
     <div class="card rgbar"><div id="rgStat" class="rgstat"><b id="rgBig">${esc(t(M.on ? 'rgListen' : 'rgIdle'))}</b><span id="rgSub">${esc(t('micShort'))}: ${esc(ins[S.hw.micIn] || 'In ' + (S.hw.micIn + 1))} · ${esc(t('rgMixL'))}: ${esc(mix.name)}</span></div>
-      <div class="meter"><span>MIC</span><i id="rgMt"></i><b class="num" id="rgMv">—</b></div>
+      <div class="meter"><span>MIC</span><s class="led"><i id="rgMt"></i></s><b class="num" id="rgMv">—</b></div>
       <button class="ghost" id="rgLearn"${M.on ? '' : ' disabled'}>${esc(t('rgLearn'))}</button>
-      <button class="big" id="rgBtn">${esc(M.on ? t('stop') : t('rgStart'))}</button></div>
+      <button class="big" id="rgBtn">${esc(M.on ? t('stop') : t('rgStart'))}</button><kbd class="hidem" title="Space">␣ Space</kbd></div>
     <p class="bad" id="rgErr" style="margin:8px 0 0">${esc(M.err)}</p>
     <div class="split" style="margin-top:14px"><div class="grid" style="gap:16px">
       <div class="fig" id="rgFig" style="min-height:320px"><div class="legend"><span style="color:var(--accent)">— ${esc(t('micShort'))}</span> · <span style="color:var(--muted)">— ${esc(t('rgAvg'))}</span> · <span style="color:var(--warn)">┊ ${esc(t('st_proposed'))}</span> · <span style="color:var(--bad)">┊ ${esc(t('st_applied'))}</span></div></div>
-      <div class="fig short" id="rgSpg" style="min-height:130px"><canvas id="rgSpgC"></canvas><div class="legend" style="top:6px;bottom:auto">${esc(t('rgSpg'))}</div></div>
+      <div class="row" style="justify-content:flex-end;margin:-6px 0 -6px">${seg('spgMode', s.spgMode || '2d', [['2d', t('rgSpg2d')], ['3d', t('rgSpg3d')]])}</div>
+      ${(s.spgMode || '2d') === '3d' && window.M3D && M3D.ok ? `<div class="fig v3d" id="rgWf" style="min-height:300px"><div class="legend">${esc(t('rgWf'))} · ${esc(t('v3dHint'))}</div></div>` : `<div class="fig short" id="rgSpg" style="min-height:130px"><canvas id="rgSpgC"></canvas><div class="legend" style="top:6px;bottom:auto">${esc(t('rgSpg'))}</div></div>`}
       <div class="card"><div class="row" style="justify-content:space-between;align-items:flex-end"><div class="row" style="align-items:flex-end">
           <div class="f" style="margin:0;min-width:160px"><label for="rgMixSel">${esc(t('rgMixL'))}</label><select id="rgMixSel">${s.mixes.map((m, i) => `<option value="${i}"${i === (s.mix || 0) ? ' selected' : ''}>${esc(m.name)} (${m.filters.length})</option>`).join('')}</select></div>
           <div class="f" style="margin:0;min-width:130px"><label for="rgMixName">${esc(t('rgMixName'))}</label><input id="rgMixName" type="text" value="${esc(mix.name)}"></div>
@@ -2134,7 +2247,12 @@ V.ring = {
   bind(root) {
     const s = rgState(this.def), me = this;
     const draw = canvasIn($('#rgFig', root), (g, W, H) => me.draw(g, W, H, s));
-    const spg = $('#rgSpgC', root), spgFit = () => { const r = spg.parentElement; spg.width = r.clientWidth; spg.height = r.clientHeight; }; spgFit();
+    const spg = $('#rgSpgC', root), spgFit = () => { if (!spg) return; const r = spg.parentElement; spg.width = r.clientWidth; spg.height = r.clientHeight; }; spgFit();
+    const wfEl = $('#rgWf', root), WFF = []; for (let i = 0; i < 96; i++) WFF.push(60 * (14000 / 60) ** (i / 95));
+    let wf = null; const wfData = () => ({ freqs: WFF, z: RG.wf.length ? RG.wf : [WFF.map(() => -80)], fmin: 60, fmax: 14000, top: RG.wfTop ?? 0, range: 60, t0: t('rgNow'), t1: `−${fx(Math.max(1, RG.wf.length - 1) * 0.1, 1)} s` });
+    if (wfEl) { RG.wf = RG.wf || []; wf = M3D.waterfall(wfEl, wfData()); V3D.push(wf); }
+    const wfPush = () => { const P = RG.spec; if (!wf || !P || !G.ctx) return; const bw = G.ctx.sampleRate / RG_N, row = WFF.map(f => P[Math.min(P.length - 1, Math.round(f / bw))]);
+      const mx = Math.max(...row); RG.wfTop = Math.max(mx, (RG.wfTop ?? mx) - 0.3); RG.wf.unshift(row); if (RG.wf.length > 40) RG.wf.pop(); wf.update(wfData()); };
     const refreshTbl = () => { const F = rgMix(s).filters; $('#rgTbl').innerHTML = me.table(s); $('#rgWarn').innerHTML = me.warns(s); bindRows();
       $('#rgCount').textContent = `${F.length}/${s.maxF}`; $('#rgCopy').disabled = $('#rgClear').disabled = !F.length; };
     const bindRows = () => {
@@ -2146,10 +2264,10 @@ V.ring = {
       if (performance.now() / 1000 < RG.learnUntil) { big.textContent = t('rgLearning'); st0.className = 'rgstat on'; }
       else if (RG.cur) { big.textContent = `${t('rgRing')} ${ltr(Math.round(RG.cur.f) + ' Hz')}`; st0.className = 'rgstat ring'; }
       else { big.textContent = t('rgListen'); st0.className = 'rgstat on'; }
-      const v = M.peak[1], el = $('#rgMt'), tx = $('#rgMv'); if (el) { el.style.width = Math.max(0, Math.min(110, (v + 60) / 60 * 110)) + 'px'; el.style.background = v > -6 ? 'var(--bad)' : v > -18 ? 'var(--warn)' : 'var(--accent)'; tx.textContent = v > -1 ? t('clip') : fx(v, 0); } };
+      const v = M.peak[1], el = $('#rgMt'), tx = $('#rgMv'); if (el) { el.style.width = Math.max(0, Math.min(100, (v + 60) / 60 * 100)) + '%'; el.parentNode.classList.toggle('clip', v > -1); tx.textContent = v > -1 ? t('clip') : fx(v, 0); } };
     const loop = () => { if (!M.on) { RG.raf = 0; status(); return; } RG.raf = requestAnimationFrame(loop); const now = performance.now();
       if (now - RG.last < 95) return; RG.last = now;
-      if (rgFrame(s)) { draw(); me.spgPush(spg, s); status(); if (RG.dirty) { RG.dirty = false; refreshTbl(); } } };
+      if (rgFrame(s)) { draw(); if (spg) me.spgPush(spg, s); wfPush(); status(); if (RG.dirty) { RG.dirty = false; refreshTbl(); } } };
     const stop = () => { cmpStop(); cancelAnimationFrame(RG.raf); RG.cur = null; $('#rgBtn').textContent = t('rgStart'); $('#rgLearn').disabled = true; status(); };
     $('#rgBtn').onclick = async () => {
       if (RG.starting) return;
@@ -2165,7 +2283,7 @@ V.ring = {
     };
     $('#rgLearn').onclick = () => { RG.learnUntil = performance.now() / 1000 + 6; toast(t('rgLearning')); };
     const ic = $('#rgIgnClr', root); if (ic) ic.onclick = () => { s.ignore = []; save(); go('ring'); };
-    $$('[data-seg]', root).forEach(b => b.onclick = () => { if (M.on && b.dataset.seg === 'refSrc') stop(); s[b.dataset.seg] = b.dataset.v; save(); go('ring'); });
+    $$('[data-seg]', root).forEach(b => b.onclick = () => { if (M.on && b.dataset.seg === 'refSrc') stop(); s[b.dataset.seg] = b.dataset.v; save(); go('ring'); });   // spgMode keeps listening: go() to the same page does not stop capture
     $$('[data-k]', root).forEach(el => el.addEventListener('change', () => { const k = el.dataset.k;
       if (k === 'console') { s.console = el.value; const p = CONSOLES[el.value]; if (p) { s.maxF = p.bands; s.qMax = p.q; } }
       else { const v = parseFloat(el.value); if (!Number.isFinite(v)) return; s[k] = k === 'maxF' ? Math.max(1, Math.min(16, Math.round(v))) : Math.max(1, Math.min(40, v)); }
@@ -2236,7 +2354,7 @@ V.align = {
   html() {
     const s = st('align', this.def), T = this.traces();
     if (T.length < 2) return `<h1>${esc(t('alTitle'))}</h1><p class="lead">${esc(t('alLead'))}</p><div class="card"><p class="note" style="margin-top:0">${esc(t('alNeed'))}</p><a href="#compare">${esc(t('navCompare'))}</a></div>`;
-    s.a = Math.min(T.length - 1, s.a); s.b = Math.min(T.length - 1, s.b);
+    trMigrate(T); s.a = trIx(T, s.aid, s.a); s.b = trIx(T, s.bid, s.b); s.aid = T[s.a].id; s.bid = T[s.b].id;
     const c = this.calc(s), e = c ? this.eff(c, +s.f1, +s.f2) : null, opt = sel => T.map((tr, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${esc(tr.name)}</option>`).join('');
     const box = (k, lab) => `<div class="card"><h2>${esc(lab)}</h2><div class="f"><label for="al_${k}">${esc(t('alTrace'))}</label><select id="al_${k}" data-al="${k}">${opt(s[k])}</select></div>
       <div class="grid g2">${field('g' + k, t('alGain'), s['g' + k], { step: 0.5 })}${field('d' + k, t('alDelay'), s['d' + k], { step: 0.01 })}</div>
@@ -2264,7 +2382,7 @@ V.align = {
   bind(root) {
     const s = st('align', this.def), me = this; if (this.traces().length < 2) return;
     const dm = canvasIn($('#alMag', root), (g, W, H) => me.draw(g, W, H, s, 'mag')), dp = canvasIn($('#alPh', root), (g, W, H) => me.draw(g, W, H, s, 'ph'));
-    $$('[data-al]', root).forEach(el => el.onchange = () => { s[el.dataset.al] = +el.value; s.res = null; save(); go('align'); });
+    $$('[data-al]', root).forEach(el => el.onchange = () => { s[el.dataset.al] = +el.value; s[el.dataset.al + 'id'] = (me.traces()[+el.value] || {}).id; s.res = null; save(); go('align'); });
     $$('[data-seg]', root).forEach(b => b.onclick = () => { s[b.dataset.seg] = +b.dataset.v; s.res = null; save(); go('align'); });
     $$('[data-k]', root).forEach(el => el.addEventListener('change', () => { const v = parseFloat(el.value); if (!Number.isFinite(v)) return; const k = el.dataset.k;
       s[k] = k[0] === 'd' ? Math.max(-50, Math.min(50, v)) : k[0] === 'g' ? Math.max(-40, Math.min(40, v)) : Math.max(10, Math.min(20000, v)); s.res = null; save(); go('align'); }));
@@ -2284,12 +2402,127 @@ V.align = {
   }
 };
 
+/* ---------- Loudspeaker directivity model (from nominal coverage; not a measurement) ----------
+   Above the pattern-control frequency fc the −6 dB beamwidth is the nominal one; below it the pattern widens as (fc/f)^0.9.
+   Level off axis: −6·((θh/(bwH/2))² + (θv/(bwV/2))²) dB, limited to −30 dB. Subs: omni or cardioid. */
+const SPK = {
+  pt90x60: { h: 90, v: 60, fc: 1500, kind: 'horn' }, pt60x40: { h: 60, v: 40, fc: 2000, kind: 'horn' }, pt120x60: { h: 120, v: 60, fc: 1200, kind: 'horn' },
+  col: { h: 120, v: 20, fc: 1800, kind: 'horn' }, line: { h: 100, v: 10, fc: 1500, kind: 'horn' }, sub: { kind: 'omni' }, subc: { kind: 'card' }
+};
+function bwAt(nom, fc, f) { return Math.min(320, nom * Math.max(1, (fc / f) ** 0.9)); }
+function dirDb(type, az, el, f) {   // az/el in radians from the speaker axis; az + = to the right, el + = up
+  const m = SPK[type] || SPK.pt90x60;
+  if (m.kind === 'omni') return 0;
+  const cosA = Math.cos(az) * Math.cos(el);
+  if (m.kind === 'card') return Math.max(-30, 20 * Math.log10(Math.max(0.03, 0.5 + 0.5 * cosA)));
+  const h = bwAt(m.h, m.fc, f) * Math.PI / 360, v = bwAt(m.v, m.fc, f) * Math.PI / 360;
+  return Math.max(-30, -6 * ((az / h) ** 2 + (el / v) ** 2));
+}
+function dirStats(type, f) {   // −6 dB beamwidths and directivity index / Q by integrating the model over the sphere
+  const m = SPK[type] || SPK.pt90x60; let s = 0, w = 0;
+  for (let j = 0; j < 90; j++) { const el = -Math.PI / 2 + (j + 0.5) / 90 * Math.PI, ce = Math.cos(el);
+    for (let i = 0; i < 180; i++) { const az = -Math.PI + (i + 0.5) / 180 * 2 * Math.PI; s += 10 ** (dirDb(type, az, el, f) / 10) * ce; w += ce; } }
+  const Q = 1 / (s / w);
+  return { h: m.kind === 'horn' ? bwAt(m.h, m.fc, f) : 360, v: m.kind === 'horn' ? bwAt(m.v, m.fc, f) : 360, Q, di: 10 * Math.log10(Q) };
+}
+// a main speaker's aim: by default towards the centre line at 60 % of the room depth, ear height 1.2 m
+function aimOf(p, P) { const tx = P.W / 2, ty = P.L * 0.6; return { az: p.aim != null ? p.aim * Math.PI / 180 : Math.atan2(tx - p.x, Math.max(0.5, ty - p.y)), el: Math.atan2(1.2 - (p.z ?? 3), Math.hypot(tx - p.x, ty - p.y)) }; }
+function relAngles(p, P, x, y, z) {   // direction to a point relative to the speaker's aim
+  const a = aimOf(p, P), dx = x - p.x, dy = y - p.y, dz = z - (p.z ?? 3), az = Math.atan2(dx, dy) - a.az, el = Math.atan2(dz, Math.hypot(dx, dy)) - a.el;
+  return { az: Math.atan2(Math.sin(az), Math.cos(az)), el, d: Math.max(0.3, Math.hypot(dx, dy, dz)) };
+}
+
+/* ---------- Cumulative spectral decay (waterfall) from an impulse response ---------- */
+function csdOf(ir, fs) {
+  const nt = 24, dt = 0.015, win = Math.round(fs * 0.3), N = pow2(win * 2), fr = []; for (let i = 0; i < 64; i++) fr.push(20 * 1000 ** (i / 63));
+  const z = []; let ref = -Infinity;
+  for (let k = 0; k < nt; k++) { const s0 = Math.round(k * dt * fs); if (s0 + 32 >= ir.length) break;
+    const re = new Float64Array(N), im = new Float64Array(N), n = Math.min(win, ir.length - s0);
+    for (let i = 0; i < n; i++) re[i] = ir[s0 + i] * (i > n * 0.7 ? 0.5 + 0.5 * Math.cos(Math.PI * (i - n * 0.7) / (n * 0.3)) : 1);
+    fft(re, im, false); const bw = fs / N;
+    const row = fr.map(f => { const a = Math.max(1, Math.floor(f / 2 ** (1 / 12) / bw)), b = Math.max(a, Math.ceil(f * 2 ** (1 / 12) / bw)); let p = 0; for (let j = a; j <= Math.min(N / 2 - 1, b); j++) p += re[j] * re[j] + im[j] * im[j]; return 10 * Math.log10(p / (b - a + 1) + 1e-30); });
+    if (!k) ref = Math.max(...row); z.push(row.map(v => Math.round((v - ref) * 10) / 10)); }
+  return { freqs: fr.map(f => Math.round(f * 10) / 10), dt: dt * 1000, z };
+}
+
+/* ---------- Loudspeaker dispersion page: 3D balloon from the model, H and V polar plots, Q for the room ---------- */
+V.spk = {
+  def: { type: 'pt90x60', f: 2000 },
+  html() {
+    const s = st('spk', this.def), d = dirStats(s.type, s.f), ok = window.M3D && M3D.ok;
+    return `<h1>${esc(t('spTitle'))}</h1><p class="lead">${esc(t('spLead'))}</p>
+    <div class="split"><div class="grid" style="gap:16px">
+      <div class="fig v3d" id="spBal" style="min-height:420px">${ok ? '' : `<p class="note" style="padding:20px">${esc(t('no3d'))}</p>`}<div class="legend">${esc(t('v3dHint'))}</div></div>
+      <div class="grid g2"><div class="fig short" id="spH" style="min-height:260px"><div class="legend" style="top:8px;bottom:auto">${esc(t('spHcut'))}</div></div><div class="fig short" id="spV" style="min-height:260px"><div class="legend" style="top:8px;bottom:auto">${esc(t('spVcut'))}</div></div></div></div>
+      <div class="grid" style="gap:16px"><div class="card"><h2>${esc(t('spType'))}</h2>${field('type', t('spType'), s.type, { opts: Object.keys(SPK).map(k => [k, t('spk_' + k)]) })}
+        <label>${esc(t('spBand'))}</label>${seg('f', String(s.f), [125, 250, 500, 1000, 2000, 4000, 8000].map(f => [String(f), fLab(f)]))}</div>
+        <div class="card"><div class="grid g2">${stat(t('spBwH'), d.h >= 360 ? '360°' : fx(d.h, 0) + '°')}${stat(t('spBwV'), d.v >= 360 ? '360°' : fx(d.v, 0) + '°')}${stat('Q', fx(d.Q, 1), 'hero')}${stat(t('spDI'), fx(d.di, 1) + ' dB')}</div>
+          <button id="spUse" style="margin-top:12px">${esc(t('spUse'))}</button><p class="note">${esc(t('spNote'))}</p></div>
+        <div class="card"><h2>${esc(t('spScale'))}</h2><div class="cbarH"><i></i></div><div class="row" style="justify-content:space-between"><span class="num">−30 dB</span><span class="num">−15</span><span class="num">0 dB</span></div></div></div></div>
+    ${theory(S.lang === 'ar' ? 'المجسّم يبيّن مستوى السماعة في كل اتجاه: البعد عن المركز واللون يساويان المستوى من 0 إلى −30 dB. النموذج مبني على زاوية التغطية الاسمية (−6 dB): فوق تردد التحكم بالنمط يثبت عرض الحزمة، وتحته يتسع تدريجياً لأن الطول الموجي يصبح أكبر من البوق. معامل التوجيه Q = 1 / متوسط الطاقة على الكرة، ومؤشر التوجيه DI = 10·log Q، ويدخلان في حساب المسافة الحرجة. هذا تقدير تعليمي، وليس بديلاً عن بيانات المصنّع أو القياس.' : 'The balloon shows the speaker level in every direction: distance from the centre and colour both equal the level from 0 to −30 dB. The model is built from the nominal (−6 dB) coverage: above the pattern-control frequency the beamwidth holds, below it the pattern widens because the wavelength grows larger than the horn. Directivity factor Q = 1 / mean power over the sphere, and directivity index DI = 10·log Q; both feed the critical distance. This is a teaching estimate, not a replacement for manufacturer data or measurement.')}`;
+  },
+  bind(root) {
+    const s = st('spk', this.def), me = this, fn = (az, el) => dirDb(s.type, az, el, s.f);
+    if (window.M3D && M3D.ok) { const h = M3D.balloon($('#spBal', root), fn, { front: t('spFront'), up: t('spUp') }); V3D.push(h); }
+    canvasIn($('#spH', root), (g, W, H) => me.polar(g, W, H, a => fn(a, 0)));
+    canvasIn($('#spV', root), (g, W, H) => me.polar(g, W, H, a => fn(Math.abs(a) > Math.PI / 2 ? Math.PI : 0, Math.abs(a) > Math.PI / 2 ? Math.sign(a) * (Math.PI - Math.abs(a)) : a)));
+    $$('[data-seg]', root).forEach(b => b.onclick = () => { s[b.dataset.seg] = +b.dataset.v; save(); go('spk'); });
+    $$('[data-k]', root).forEach(el => el.addEventListener('change', () => { s[el.dataset.k] = el.value; save(); go('spk'); }));
+    $('#spUse', root).onclick = () => { const r = st('room', V.room.def); r.Q = Math.round(dirStats(s.type, 2000).Q * 10) / 10; r.plan.spk.forEach(p => { if (p.k !== 'S' && SPK[s.type].kind === 'horn') p.type = s.type; if (p.k === 'S' && SPK[s.type].kind !== 'horn') p.type = s.type; }); save(); toast(t('spUsed').replace('{q}', fx(r.Q, 1))); };
+  },
+  polar(g, W, H, fn) {   // polar plot, 0° up, rings every 6 dB
+    g.direction = 'ltr'; g.clearRect(0, 0, W, H); const cx = W / 2, cy = H / 2 + 8, R = Math.min(W, H - 30) / 2 - 10, r = db => R * Math.max(0, (db + 30) / 30);
+    g.strokeStyle = css('--grid'); g.fillStyle = css('--muted'); g.font = '11px system-ui, sans-serif'; g.textAlign = 'center';
+    for (let db = 0; db >= -30; db -= 6) { g.beginPath(); g.arc(cx, cy, r(db), 0, 7); g.stroke(); if (db > -30) g.fillText(db + '', cx + 4, cy - r(db) + 12); }
+    for (let a = 0; a < 360; a += 30) { const t0 = a * Math.PI / 180; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + R * Math.sin(t0), cy - R * Math.cos(t0)); g.stroke(); }
+    g.strokeStyle = css('--accent'); g.lineWidth = 2.2; g.beginPath();
+    for (let i = 0; i <= 360; i++) { const a = (i - 180) * Math.PI / 180, rr = r(Math.max(-30, fn(a))), X = cx + rr * Math.sin(a), Y = cy - rr * Math.cos(a); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }
+    g.stroke(); g.lineWidth = 1;
+  }
+};
+
+/* ---------- Room 3D: plane layers ---------- */
+function roomLayer(s, P, layer, opt) {
+  const W = P.W, L = P.L, nx = Math.max(12, Math.min(48, Math.round(W / 0.5) + 1)), ny = Math.max(12, Math.min(48, Math.round(L / 0.5) + 1)), vals = new Float32Array(nx * ny), c = C();
+  const spk = s.plan.spk, mains = spk.filter(p => p.k !== 'S'), subs = spk.filter(p => p.k === 'S'), outd = spaceOf() === 'outdoor', z = 1.2;
+  const at = (i, j) => [i / (nx - 1) * W, j / (ny - 1) * L];
+  if (layer === 'cov') {   // direct sound from the mains: inverse square + directivity, powers added (no interference ripple)
+    const f = opt.band || 2000; let mx = -Infinity;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [x, y] = at(i, j); let p = 0;
+      mains.forEach(m => { const a = relAngles(m, P, x, y, z); p += 10 ** ((dirDb(m.type || 'pt90x60', a.az, a.el, f) - 20 * Math.log10(a.d)) / 10); });
+      const v = 10 * Math.log10(p + 1e-12); vals[j * nx + i] = v; if (v > mx) mx = v; }
+    for (let k = 0; k < vals.length; k++) vals[k] -= mx;
+    return { nx, ny, vals, kind: 'level', lo: -24, hi: 0, z, unit: 'dB' };
+  }
+  if (layer === 'bass') {   // subs at one frequency: modal sum indoors, free field outdoors; each sub with its delay and polarity
+    const f = opt.f || 63, w = 2 * Math.PI * f, k = w / c, modes = outd ? null : roomModes(P.L, P.W, P.H, Math.max(250, f * 2)), T = P.bands[0].ey;
+    let sum = 0; const ph = sb => { const d = (+sb.dly || 0) / 1000, sg = sb.pol === -1 ? -1 : 1; return [sg * Math.cos(-w * d), sg * Math.sin(-w * d)]; };
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [x, y] = at(i, j); let re = 0, im = 0;
+      subs.forEach(sb => { const [pr, pi] = ph(sb); let hr, hi;
+        if (outd) { const d = Math.max(0.3, Math.hypot(x - sb.x, y - sb.y, z - (sb.z ?? 0.4))); hr = Math.cos(-k * d) / d; hi = Math.sin(-k * d) / d; }
+        else { const h = modalAt(P, modes, { x: sb.x, y: sb.y, z: sb.z ?? 0.4 }, { x, y, z }, [f], T); hr = h.re[0]; hi = h.im[0]; }
+        re += hr * pr - hi * pi; im += hr * pi + hi * pr; });
+      const v = 10 * Math.log10(re * re + im * im + 1e-60); vals[j * nx + i] = v; sum += v; }
+    const mu = sum / vals.length; for (let q = 0; q < vals.length; q++) vals[q] -= mu;
+    return { nx, ny, vals, kind: 'level', lo: -15, hi: 9, z, unit: 'dB' };
+  }
+  if (layer === 'mode') {   // pressure pattern of one room mode at ear height, −1 … +1, breathing with cos(ωt)
+    const [a, b, zz] = opt.n || [1, 0, 0], cz = Math.cos(zz * Math.PI * z / P.H);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const [x, y] = at(i, j); vals[j * nx + i] = Math.cos(a * Math.PI * y / P.L) * Math.cos(b * Math.PI * x / P.W) * cz; }
+    return { nx, ny, vals, kind: 'signed', lo: -1, hi: 1, z, animate: true };
+  }
+  return null;
+}
+// value of a layer at a seat (for the seat colour and label)
+function layerAt(pl, P, x, y) { if (!pl) return null; const i = Math.round(x / P.W * (pl.nx - 1)), j = Math.round(y / P.L * (pl.ny - 1)); return pl.vals[Math.max(0, Math.min(pl.ny - 1, j)) * pl.nx + Math.max(0, Math.min(pl.nx - 1, i))]; }
+const V3D = [];   // open 3D views, released on every page change
+
 /* ---------- router ---------- */
 let cur = '';
 function go(view) {
   if (!V[view]) view = 'project';
   observers.forEach(o => o.disconnect()); observers = []; cancelAnimationFrame(G.raf);
-  cancelAnimationFrame(RG.raf);
+  cancelAnimationFrame(RG.raf); while (V3D.length) { try { V3D.pop().dispose(); } catch (e) {} }
   if (M.on && view !== cur) { cmpStop(); RG.cur = null; }
   cur = view; const root = $('#view');
   try { root.innerHTML = V[view].html(); V[view].bind(root); }
