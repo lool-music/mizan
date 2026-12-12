@@ -1,9 +1,11 @@
 # Builds Meezan for Windows, macOS and Linux.
-# Run it from the Actions tab ("Run workflow"), or push a tag such as v1.0.2 to also publish a GitHub Release.
+# Every push to main builds all three and publishes them as a GitHub Release named after the version in package.json.
+# It can also be run by hand from the Actions tab ("Run workflow").
 name: Build Meezan
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ['v*']
 permissions:
   contents: write
@@ -39,14 +41,22 @@ jobs:
             dist/*.AppImage
           if-no-files-found: error
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: Meezan ${{ steps.v.outputs.version }}
+          body: |
+            Meezan ميزان ${{ steps.v.outputs.version }} – Windows (installer and portable), macOS (universal .dmg), Linux (AppImage).
+            Install notes / تعليمات التثبيت: see README.
           files: out/*
+          overwrite_files: true
