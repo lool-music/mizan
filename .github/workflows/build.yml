@@ -60,3 +60,16 @@ jobs:
             Install notes / تعليمات التثبيت: see README.
           files: out/*
           overwrite_files: true
+          make_latest: true
+      # keep only the current version: older releases and their tags are removed (approved by the owner)
+      - name: Remove older releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CUR: v${{ steps.v.outputs.version }}
+        run: |
+          gh api "repos/${{ github.repository }}/releases?per_page=100" --jq '.[] | "\(.id) \(.tag_name)"' | while read id tag; do
+            if [ "$tag" != "$CUR" ]; then
+              gh api -X DELETE "repos/${{ github.repository }}/releases/$id" && echo "deleted release $tag"
+              gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/$tag" || true
+            fi
+          done
