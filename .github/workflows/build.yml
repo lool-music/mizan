@@ -18,7 +18,7 @@ jobs:
           - os: windows-latest
             cmd: npx electron-builder --win --publish never
           - os: macos-latest
-            cmd: npx electron-builder --mac dmg --publish never
+            cmd: npx electron-builder --mac dmg --universal --publish never
           - os: ubuntu-latest
             cmd: npx electron-builder --linux AppImage --publish never
     runs-on: ${{ matrix.os }}
