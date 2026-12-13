@@ -1560,6 +1560,28 @@ function bandIR(ir, fs, fc, hi) {   // zero-phase band filter: octave band aroun
 }
 // Schroeder decay with an iterative (Lundeby-style) noise crosspoint and tail compensation. EDT, T20 and T30 are given only when the
 // impulse-to-noise ratio allows them (ISO 3382-1: 20, 35 and 45 dB); otherwise they stay empty instead of showing a wrong number.
+/* ---------- speech transmission index (IEC 60268-16 ed. 4, male speech) ----------
+   indirect method: m(F) per octave from a measured IR (or from T for a prediction), then corrected for the speech level,
+   the background noise, auditory masking and the hearing threshold. Levels are typed in by the user (dBA at the listener),
+   because a mic like the ECM8000 is not calibrated: the result is only as good as those two numbers. */
+const STIF = [0.63, 0.8, 1, 1.25, 1.6, 2, 2.5, 3.15, 4, 5, 6.3, 8, 10, 12.5];
+const STI_A = [0.085, 0.127, 0.230, 0.233, 0.309, 0.224, 0.173], STI_B = [0.085, 0.078, 0.065, 0.011, 0.047, 0.095];
+const STI_SP = [2.9, 2.9, -0.8, -6.8, -12.8, -18.8, -24.8];      // male test-signal spectrum re its A-weighted level
+const STI_NZ = (() => { const sh = [9, 5, 1, -3, -7, -11, -15], aw = [-16.1, -8.6, -3.2, 0, 1.2, 1, -1.1];   // background noise shape (ventilation-like, −4 dB/octave)
+  const la = 10 * Math.log10(sh.reduce((a, v, k) => a + 10 ** ((v + aw[k]) / 10), 0)); return sh.map(v => v - la); })();
+const STI_RT = [46, 27, 12, 6.5, 7.5, 8, 12];                    // absolute speech reception threshold per octave, dB SPL
+const amfDb = L => L < 63 ? 0.5 * L - 65 : L < 67 ? 1.8 * L - 146.9 : L < 100 ? 0.5 * L - 59.8 : -10;
+function stiCalc(mtf, sp, nz) {            // mtf: 7 octaves (125 Hz – 8 kHz) × 14 modulation frequencies
+  if (!mtf || mtf.length < 7 || mtf.some(r => !r)) return null;
+  const Ls = STI_SP.map(v => sp + v), Ln = STI_NZ.map(v => nz + v), I = Ls.map(L => 10 ** (L / 10)), In = Ln.map(L => 10 ** (L / 10)), Irt = STI_RT.map(L => 10 ** (L / 10));
+  const mti = mtf.map((row, k) => { const Iam = k ? I[k - 1] * 10 ** (amfDb(Ls[k - 1]) / 10) : 0, c = I[k] / (I[k] + In[k] + Iam + Irt[k]);
+    return row.reduce((a, m0) => { const m = Math.min(0.9999, Math.max(1e-4, m0 * c)), snr = Math.max(-15, Math.min(15, 10 * Math.log10(m / (1 - m)))); return a + (snr + 15) / 30; }, 0) / row.length; });
+  let v = 0; mti.forEach((x, k) => { v += STI_A[k] * x; if (k < 6) v -= STI_B[k] * Math.sqrt(x * mti[k + 1]); });
+  return { sti: Math.max(0, Math.min(1, v)), mti };
+}
+const stiMtfT = T => STIF.map(F => 1 / Math.sqrt(1 + (2 * Math.PI * F * T / 13.8) ** 2));    // reverberant field only (beyond the critical distance)
+const stiQual = v => v >= 0.75 ? 'exc' : v >= 0.6 ? 'good' : v >= 0.45 ? 'fair' : v >= 0.3 ? 'poor' : 'bad';
+const stiCat = v => { const c = [[0.76, 'A+'], [0.72, 'A'], [0.68, 'B'], [0.64, 'C'], [0.60, 'D'], [0.56, 'E'], [0.52, 'F'], [0.48, 'G'], [0.44, 'H'], [0.40, 'I'], [0.36, 'J']]; for (const [x, n] of c) if (v >= x) return n; return 'U'; };
 function decayOf(h, fs) {
   const n = h.length, blk = Math.max(1, Math.round(fs * 0.01)), nb = Math.floor(n / blk); if (nb < 8) return null;
   const e = new Float64Array(n); for (let i = 0; i < n; i++) e[i] = h[i] * h[i];
@@ -1586,9 +1608,15 @@ function decayOf(h, fs) {
     const sl = (k * sxy - sx * sy) / (k * sxx - sx * sx); return sl < 0 ? -60 / sl : null; };
   const ratio = ms => { const m = Math.min(n, Math.round(fs * ms / 1000)); let a = 0, b = 0; for (let i = 0; i < end; i++) { const v = Math.max(0, e[i] - noise); i < m ? (a += v) : (b += v); } return { a, b }; };
   const r50 = ratio(50), r80 = ratio(80);
+  // modulation transfer function m(F) for STI (IEC 60268-16, indirect method): normalised Fourier transform of the squared IR
+  let tot0 = 0; for (let i = 0; i < end; i++) tot0 += e[i] - noise; const tailE = kdec > 0 ? lc / kdec : 0;
+  const mtf = inr < 20 || !(tot0 + tailE > 0) ? null : STIF.map(F => { const w = 2 * Math.PI * F / fs; let re = 0, im = 0;
+    for (let i = 0; i < end; i++) { const v = e[i] - noise; re += v * Math.cos(w * i); im -= v * Math.sin(w * i); }
+    if (kdec > 0) { const d = kdec * kdec + w * w, c = Math.cos(w * end), sn = Math.sin(w * end), ar = lc * kdec / d, ai = -lc * w / d; re += ar * c + ai * sn; im += ai * c - ar * sn; }
+    return +Math.min(1, Math.hypot(re, im) / (tot0 + tailE)).toFixed(4); });
   const step = Math.max(Math.round(fs * 0.005), Math.ceil(db.length / 200)), curve = []; for (let i = 0; i < db.length; i += step) curve.push(Math.round(db[i] * 10) / 10);
   return { edt: fit(0, -10, 20), t20: fit(-5, -25, 35), t30: fit(-5, -35, 45), c50: 10 * Math.log10(r50.a / (r50.b + 1e-30)), c80: 10 * Math.log10(r80.a / (r80.b + 1e-30)),
-    d50: 100 * r50.a / (r50.a + r50.b + 1e-30), inr: Math.round(inr), range: Math.round(inr), curve, stepMs: step / fs * 1000 };
+    d50: 100 * r50.a / (r50.a + r50.b + 1e-30), mtf, inr: Math.round(inr), range: Math.round(inr), curve, stepMs: step / fs * 1000 };
 }
 function analyseIR(raw, fs, label, src) {
   if (raw.length > fs * 6) raw = raw.subarray ? raw.subarray(0, Math.round(fs * 6)) : raw.slice(0, Math.round(fs * 6));   // 6 s is enough for any hall and keeps the page responsive
@@ -1763,6 +1791,10 @@ function roomDiag0(s) {
     if (c50.length) { const v = mean(c50), speech = s.use === 'speech' || s.use === 'multi'; measured++;
       if (speech && v < 0) add('treat', v < -3 ? 'bad' : 'warn', ar ? `وضوح الكلام منخفض: C50 = ${fx(v, 1)} dB (متوسط 500 Hz–4 kHz، الهدف ≥ 0). قلّل الارتداد أو قرّب الصوت المباشر من الجمهور.` : `Speech clarity is low: C50 = ${fx(v, 1)} dB (500 Hz–4 kHz mean, aim ≥ 0). Reduce reverberation or bring direct sound closer to the audience.`, 'show');
       part.clar = Math.max(0, Math.min(100, speech ? 70 + 10 * v : 70 + 10 * (mean(c80) + 1))); }
+    { const sp = Math.max(30, Math.min(110, +s.stiSp || 60)), nz = Math.max(0, Math.min(100, +s.stiNz || 0)), th = +s.stiTh || (s.use === 'speech' ? 0.6 : 0.5);
+      const sv = full.map(m => stiCalc(OCTM.map(f => (m.bands.find(b => b.f === f) || {}).mtf), sp, nz)).filter(Boolean).map(r => r.sti);
+      if (sv.length && (s.use === 'speech' || s.use === 'multi')) { const lo = Math.min(...sv), mn = mean(sv);
+        if (lo < th) add('treat', mn < th ? 'bad' : 'warn', ar ? `مؤشر نقل الكلام STI أقل من الحد (${fx(th, 2)}): المتوسط ${fx(mn, 2)} والأدنى ${fx(lo, 2)}، بمستوى كلام ${fx(sp, 0)} dBA وضجيج ${fx(nz, 0)} dBA. إن كان الضجيج هو السبب فخفّضه أو ارفع مستوى الكلام؛ وإن كان الارتداد فعالج القاعة أو استخدم سماعات أكثر توجيهاً وأقرب إلى الجمهور.` : `Speech transmission index is below the limit (${fx(th, 2)}): mean ${fx(mn, 2)}, lowest ${fx(lo, 2)}, at ${fx(sp, 0)} dBA speech and ${fx(nz, 0)} dBA noise. If noise is the cause, lower it or raise the speech level; if reverberation is, treat the room or use more directional loudspeakers closer to the audience.`, 'show'); } }
     const ech = full.flatMap(m => m.echoes.map(e => ({ ...e, lab: m.label }))).filter(e => e.ms > 50);
     ech.slice(0, 3).forEach(e => add('treat', 'warn', ar ? `انعكاس متأخر قوي عند ${fx(e.ms, 0)} ms (${fx(e.db, 1)} dB) في «${e.lab}»: المسار المنعكس أطول بـ ${fx(e.ms / 1000 * c, 1)} م من المباشر. ارسم المسار من السماعة إلى سطح عاكس ثم إلى المقعد، وعالج ذلك السطح أو غيّر توجيه السماعة.` : `Strong late reflection at ${fx(e.ms, 0)} ms (${fx(e.db, 1)} dB) at "${e.lab}": the reflected path is ${fx(e.ms / 1000 * c, 1)} m longer than the direct one. Trace the path speaker → reflecting surface → seat, then treat that surface or re-aim the speaker.`, 'show'));
     const seatM = seatSet(meas);
@@ -1822,7 +1854,7 @@ function planCalc(s, P) {
 const spkName = k => k === 'S' ? (S.lang === 'ar' ? 'الساب' : 'Sub') : (S.lang === 'ar' ? { L: 'السماعة اليسرى', R: 'السماعة اليمنى' } : { L: 'Left speaker', R: 'Right speaker' })[k];
 
 V.room = {
-  def: { tab: 'data', use: 'multi', L: 23, W: 14.5, H: 6.8, Q: 10, seats: 'empty', seatArea: 180, far: 60,
+  def: { tab: 'data', use: 'multi', stiSp: 60, stiNz: 35, stiTh: 0, L: 23, W: 14.5, H: 6.8, Q: 10, seats: 'empty', seatArea: 180, far: 60,
     mat: { floor: 'woodFloor', ceiling: 'gypsum', front: 'woodPanel', back: 'plaster', sides: 'plaster' },
     extras: [{ mat: 'curtain', area: 40, on: 'sides' }],
     plan: { spk: [{ k: 'L', x: 2.5, y: 1.2, z: 3 }, { k: 'R', x: 12, y: 1.2, z: 3 }, { k: 'S', x: 7.25, y: 0.8, z: 0.4 }],
@@ -1905,6 +1937,22 @@ V.room = {
       <td class="n">${fx(q.lvl, 1)} dB</td><td class="n ${Math.abs(q.bassOff || 0) > 4 ? 'warn' : ''}">${q.bassOff == null ? '—' : (q.bassOff > 0 ? '+' : '') + fx(q.bassOff, 1) + ' dB'}</td></tr>`).join('');
   },
 
+  stiCard(s) {
+    const sp = Math.max(30, Math.min(110, +s.stiSp || 60)), nz = Math.max(0, Math.min(100, +s.stiNz || 0)), th = +s.stiTh || (s.use === 'speech' ? 0.6 : 0.5);
+    const P = roomPredict(s), Tb = OCTM.map(f => (P.bands.find(b => b.f === f) || P.bands[P.bands.length - 1]).ey), pr = stiCalc(Tb.map(stiMtfT), sp, nz);
+    const rows = (s.meas || []).filter(m => m.ch !== 'S').map(m => { const mt = OCTM.map(f => (m.bands.find(b => b.f === f) || {}).mtf); return { m, r: stiCalc(mt, sp, nz) }; });
+    const ok = rows.filter(x => x.r), mean = ok.length ? ok.reduce((a, x) => a + x.r.sti, 0) / ok.length : null, low = ok.length ? Math.min(...ok.map(x => x.r.sti)) : null;
+    const pass = v => v >= th ? `<span class="ok">${esc(t('stiPass'))}</span>` : `<span class="bad">${esc(t('stiFail'))}</span>`;
+    const cell = r => `<td class="n"><b>${fx(r.sti, 2)}</b></td><td class="n">${stiCat(r.sti)}</td><td>${esc(t('stiQ_' + stiQual(r.sti)))}</td><td>${pass(r.sti)}</td>`;
+    return `<div class="card"><h2>${esc(t('stiTitle'))}</h2>
+      <div class="grid g3">${field('stiSp', t('stiSp'), sp)}${field('stiNz', t('stiNz'), nz)}${field('stiTh', t('stiTh'), th)}</div>
+      ${ok.length ? `<div class="grid g3" style="margin-top:8px">${stat(t('stiMean'), fx(mean, 2), mean >= th ? 'ok' : 'bad')}${stat(t('stiLow'), fx(low, 2), low >= th ? 'ok' : 'bad')}${stat(t('stiCatL'), stiCat(mean))}</div>` : ''}
+      <div class="scroll" style="margin-top:8px"><table class="tight"><thead><tr><th>${esc(t('stiWhere'))}</th><th class="n">STI</th><th class="n">${esc(t('stiCatS'))}</th><th>${esc(t('stiQual'))}</th><th>${esc(t('stiRes'))}</th></tr></thead><tbody>
+        ${rows.map(x => `<tr><td>${esc(x.m.label)}</td>${x.r ? cell(x.r) : `<td colspan="4" class="note">${esc(t('stiOld'))}</td>`}</tr>`).join('')}
+        ${pr ? `<tr><td><i>${esc(t('stiPred'))}</i></td>${cell(pr)}</tr>` : ''}</tbody></table></div>
+      <p class="note">${esc(t('stiNote'))}</p>
+      ${theory(t('stiTheory'))}</div>`;
+  },
   t_meas(s) {
     const m = s.meas[s.sel] || s.meas[0], has = !!(M.avg && M.cnt);
     return `<div class="split"><div class="grid" style="gap:16px">
@@ -1919,6 +1967,7 @@ V.room = {
         <p class="note">${esc(has ? t('rmCmpReady').replace('{n}', fx(M.avg.N / (G.ctx ? G.ctx.sampleRate : 48000), 2)) : t('rmCmpNone'))}</p></div>
       <div class="card"><h2>${esc(t('rmList'))}</h2>${s.meas.length ? `<table><tbody>${s.meas.map((x, i) => `<tr class="${x === m ? 'selrow' : ''}"><td><button class="ghost" data-msel="${i}" style="min-height:34px;padding:4px 10px">${esc(x.label)}</button>${x.ch && x.ch !== 'all' ? ` <span class="badge">${esc(x.ch === 'S' ? t('sub') : x.ch)}</span>` : ''}</td><td class="n">${fx(x.len, 2)} s</td><td class="n">${x.bb && x.bb.t30 ? fx(x.bb.t30, 2) + ' s' : '—'}</td><td><button class="ghost" data-mrm="${i}" aria-label="${esc(t('remove'))}">✕</button></td></tr>`).join('')}</tbody></table>` : `<p class="note">${esc(t('rmNoMeas'))}</p>`}</div>
       ${this.symCard(s)}
+      ${this.stiCard(s)}
       ${m ? `<div class="card"><h2>${esc(m.label)}</h2><div class="scroll"><table><thead><tr><th>Hz</th><th class="n">EDT</th><th class="n">T20</th><th class="n">T30</th><th class="n">C50</th><th class="n">C80</th><th class="n">INR</th></tr></thead><tbody>
         ${m.bands.map(b => `<tr><td class="n">${fLab(b.f)}</td><td class="n">${fz(b.edt, 2)}</td><td class="n">${fz(b.t20, 2)}</td><td class="n">${fz(b.t30, 2)}</td><td class="n">${fx(b.c50, 1)}</td><td class="n">${fx(b.c80, 1)}</td><td class="n ${b.inr < 35 ? 'warn' : ''}">${fz(b.inr, 0)}</td></tr>`).join('')}
         <tr><td><b>${esc(t('rmBroad'))}</b></td><td class="n">${fz(m.bb.edt, 2)}</td><td class="n">${fz(m.bb.t20, 2)}</td><td class="n">${fz(m.bb.t30, 2)}</td><td class="n">${fx(m.bb.c50, 1)}</td><td class="n">${fx(m.bb.c80, 1)}</td><td class="n ${m.bb.inr < 35 ? 'warn' : ''}">${fz(m.bb.inr, 0)}</td></tr></tbody></table></div>

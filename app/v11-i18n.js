@@ -55,3 +55,21 @@ Object.assign(window.I18N.ar, {
   eqNote1: 'هذا مقعد واحد. المعادل المبني على موضع واحد يصلح ذلك المقعد وقد يضر بالباقي: خذ متوسط عدة مقاعد أولاً.',
   eqNoteAvg: 'مبني على متوسط مكاني: هذه تعديلات تفيد منطقة الجمهور كلها. طبّقها ثم قِس من جديد.'
 });
+Object.assign(window.I18N.en, {
+  stiTitle: 'Speech intelligibility (STI)', stiSp: 'Speech level at the listener (dBA)', stiNz: 'Background noise (dBA)', stiTh: 'Pass limit (STI)',
+  stiMean: 'Mean STI', stiLow: 'Lowest seat', stiCatL: 'IEC category', stiCatS: 'Cat.', stiWhere: 'Measurement', stiQual: 'Rating', stiRes: 'Result',
+  stiPass: 'Pass', stiFail: 'Below limit', stiPred: 'Predicted from the room data (reverberant field)',
+  stiOld: 'Measured before STI was added: import or save this IR again.',
+  stiQ_exc: 'Excellent', stiQ_good: 'Good', stiQ_fair: 'Fair', stiQ_poor: 'Poor', stiQ_bad: 'Bad',
+  stiNote: 'Indirect STI from the measured impulse response (IEC 60268-16). The mic is not calibrated, so type the real speech and noise levels measured with a sound level meter: the result depends on them. Usual limits: 0.50 for voice alarm and PA, 0.60 for lecture rooms and classrooms.',
+  stiTheory: 'STI asks how much of the slow loudness changes of speech (0.63 to 12.5 per second, in 7 octave bands) still reach the listener. Reverberation fills the gaps between syllables, and noise covers the quiet parts. Both make these changes smaller. Meezan computes this loss (the modulation transfer function) from the impulse response for each band, then adds the effect of your speech and noise levels, of loud low bands masking higher ones, and of the hearing threshold. 0 means no speech gets through; 1 means perfect.'
+});
+Object.assign(window.I18N.ar, {
+  stiTitle: 'وضوح الكلام (STI)', stiSp: 'مستوى الكلام عند المستمع (dBA)', stiNz: 'ضجيج الخلفية (dBA)', stiTh: 'حد النجاح (STI)',
+  stiMean: 'متوسط STI', stiLow: 'أضعف مقعد', stiCatL: 'فئة IEC', stiCatS: 'الفئة', stiWhere: 'القياس', stiQual: 'التقدير', stiRes: 'النتيجة',
+  stiPass: 'ناجح', stiFail: 'دون الحد', stiPred: 'متوقع من بيانات القاعة (المجال المرتد)',
+  stiOld: 'قيس قبل إضافة STI: استورد هذه الاستجابة النبضية أو احفظها من جديد.',
+  stiQ_exc: 'ممتاز', stiQ_good: 'جيد', stiQ_fair: 'مقبول', stiQ_poor: 'ضعيف', stiQ_bad: 'سيئ',
+  stiNote: 'STI غير مباشر من الاستجابة النبضية المقاسة (IEC 60268-16). المايك غير معايَر، فأدخل مستويي الكلام والضجيج الحقيقيين المقاسين بجهاز قياس مستوى الصوت؛ النتيجة تعتمد عليهما. الحدود المعتادة: 0.50 لأنظمة الإنذار الصوتي والإذاعة، و0.60 لقاعات المحاضرات والصفوف.',
+  stiTheory: 'يسأل STI: كم يبقى من تغيّرات شدة الكلام البطيئة (من 0.63 إلى 12.5 مرة في الثانية، في 7 نطاقات أوكتاف) عندما يصل الصوت إلى المستمع؟ الارتداد يملأ الفراغات بين المقاطع، والضجيج يغطي الأجزاء الهادئة، وكلاهما يقلل هذه التغيرات. يحسب ميزان هذا الفقد (دالة نقل التعديل) من الاستجابة النبضية لكل نطاق، ثم يضيف أثر مستوى الكلام والضجيج، وحجب النطاقات المنخفضة العالية للأعلى منها، وعتبة السمع. القيمة 0 تعني أن الكلام لا يصل، و1 تعني وضوحاً تاماً.'
+});
